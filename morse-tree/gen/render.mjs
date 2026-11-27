@@ -5,7 +5,7 @@ const { createRuntime } = await import(PC + '/src/component-center/wasm-preview/
 const { createWasmFrameRenderer } = await import(PC + '/src/component-center/wasm-preview/frame.mjs');
 const { loadPreviewFonts } = await import(PC + '/scripts/wasm-preview-font.mjs');
 const [wasmPath, saveJson, outDir, script] = process.argv.slice(2);
-const tones = [];
+const tones = [], saves = [];
 const draw = createWasmFrameRenderer(await loadPreviewFonts());
 const fixedNow = Date.parse('2026-11-27T14:30:00+08:00');
 const run = await createRuntime(fs.readFileSync(wasmPath), JSON.parse(saveJson || '{}'), { now: () => fixedNow });
@@ -15,7 +15,7 @@ let lastTexts = [];
 let maxText = 0, maxTexts = 0, maxOps = 0;
 function frame(n = 1) { for (let i = 0; i < n; i++) { const r = run('frame', [33]); tones.push(...r.tones); lastTexts = r.texts; maxTexts = Math.max(maxTexts, r.texts.length); maxOps = Math.max(maxOps, r.pixels.length); draw(canvas, r); } }
 const INPUTS = { 'knob.rotate_ccw': 1, 'knob.rotate_cw': 2, 'joystick.up': 3, 'joystick.down': 4, 'button.sw1.short_press': 5, 'button.sw2.short_press': 6 };
-function frameMs(ms) { const r = run('frame', [Math.min(ms, 80)]); tones.push(...r.tones); lastTexts = r.texts; draw(canvas, r); }
+function frameMs(ms) { const r = run('frame', [Math.min(ms, 80)]); tones.push(...r.tones); saves.push(...r.saves); lastTexts = r.texts; draw(canvas, r); }
 function dump(tag) { console.log(tag, lastTexts.map(t => t.value).join(' | ')); }
 const KEYS = { up: 3, down: 4, left: 1, right: 2, a: 5, b: 6 };
 function png(file) {
@@ -44,4 +44,4 @@ for (const step of script.split(',')) {
   }
   else if (cmd === 'shot') { png(`${outDir}/${arg}.png`); console.log('shot', arg); }
 }
-console.log(JSON.stringify({ maxTexts, maxOps, tones: tones.length, lastTone: tones.at(-1) }));
+console.log(JSON.stringify({ maxTexts, maxOps, tones: tones.length, saves, lastTone: tones.at(-1) }));
