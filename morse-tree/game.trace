@@ -1,0 +1,59 @@
+seed-save 5 8
+frame 0
+text 莫斯电码树
+observe
+input joystick.down
+frame 33
+appeared 照着题目发电码
+observe
+input joystick.up
+frame 33
+appeared 随便发，屏幕实时翻译
+observe
+input knob.rotate_cw
+frame 33
+appeared 照着题目发电码
+observe
+input knob.rotate_ccw
+frame 33
+appeared 随便发，屏幕实时翻译
+observe
+input button.sw1.short_press
+frame 33
+appeared 主键 清空
+observe
+input knob.rotate_ccw
+frame 33
+pixel-changed 90 340 fd88
+observe
+input knob.rotate_cw
+frame 33
+pixel-changed 140 340 fd88
+observe
+input joystick.down
+frame 33
+appeared A_
+observe
+input joystick.up
+frame 33
+appeared _
+input knob.rotate_cw
+frame 33
+observe
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+appeared T_
+observe
+input button.sw2.short_press
+frame 33
+appeared 随便发，屏幕实时翻译
