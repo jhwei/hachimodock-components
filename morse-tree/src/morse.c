@@ -99,3 +99,88 @@ static void progress_answer(progress_t *p, char letter, int correct) {
     if (p->streak[i] >= MASTER_STREAK) p->mastered |= bit;
     progress_advance(p);
 }
+
+/* ---- Keyer: dit/dah presses become letters after a pause. ---- */
+#define LETTER_GAP_MS 800
+#define WORD_GAP_MS 2000
+#define KEYER_OUT_MAX 23
+#define RATE_RING 8
+
+enum { K_NONE, K_LETTER, K_INVALID, K_SPACE };
+
+typedef struct {
+    char code[MORSE_DEPTH + 1];
+    int len;
+    int invalid;
+    uint32_t last_ms;
+    char out[KEYER_OUT_MAX + 1];
+    int out_len;
+    int word_gap;
+    uint32_t times[RATE_RING];
+    int n_times;
+} keyer_t;
+
+static void keyer_reset(keyer_t *k, int word_gap) {
+    uint8_t *b = (uint8_t *)k;
+    for (unsigned i = 0; i < sizeof *k; i++) b[i] = 0;
+    k->word_gap = word_gap;
+}
+
+static void keyer_clear_code(keyer_t *k) { k->len = 0; k->code[0] = 0; }
+
+static void keyer_press(keyer_t *k, int dah, uint32_t now) {
+    k->last_ms = now;
+    if (k->invalid) return;
+    if (k->len >= MORSE_DEPTH) { keyer_clear_code(k); k->invalid = 1; return; }
+    k->code[k->len++] = dah ? '-' : '.';
+    k->code[k->len] = 0;
+}
+
+static void keyer_append(keyer_t *k, char c) {
+    if (k->out_len >= KEYER_OUT_MAX) {
+        for (int i = 1; i < k->out_len; i++) k->out[i - 1] = k->out[i];
+        k->out_len--;
+    }
+    k->out[k->out_len++] = c;
+    k->out[k->out_len] = 0;
+}
+
+static int keyer_commit(keyer_t *k, char *letter) {
+    if (k->invalid) { k->invalid = 0; return K_INVALID; }
+    if (!k->len) return K_NONE;
+    char c = morse_letter(morse_node(k->code));
+    keyer_clear_code(k);
+    if (!c) return K_INVALID;
+    keyer_append(k, c);
+    if (k->n_times == RATE_RING) {
+        for (int i = 1; i < RATE_RING; i++) k->times[i - 1] = k->times[i];
+        k->n_times--;
+    }
+    k->times[k->n_times++] = k->last_ms;
+    *letter = c;
+    return K_LETTER;
+}
+
+static int keyer_tick(keyer_t *k, uint32_t now, char *letter) {
+    if (k->invalid) return keyer_commit(k, letter);
+    if (k->len) return (now - k->last_ms >= LETTER_GAP_MS) ? keyer_commit(k, letter) : K_NONE;
+    if (k->word_gap && k->out_len && k->out[k->out_len - 1] != ' ' &&
+        now - k->last_ms >= WORD_GAP_MS) {
+        keyer_append(k, ' ');
+        return K_SPACE;
+    }
+    return K_NONE;
+}
+
+static void keyer_backspace(keyer_t *k) {
+    if (k->len || k->invalid) { keyer_clear_code(k); k->invalid = 0; return; }
+    if (k->out_len) k->out[--k->out_len] = 0;
+}
+
+/* Letters per minute x10 over the recent letters; 0 until 3 letters. */
+static int keyer_rate10(const keyer_t *k) {
+    if (k->n_times < 3) return 0;
+    uint32_t span = k->times[k->n_times - 1] - k->times[0];
+    if (!span) return 0;
+    return (int)((uint64_t)(k->n_times - 1) * 600000u / span);
+}
