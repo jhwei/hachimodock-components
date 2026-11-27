@@ -187,3 +187,20 @@ static int keyer_rate10(const keyer_t *k) {
     if (!span) return 0;
     return (int)((uint64_t)(k->n_times - 1) * 600000u / span);
 }
+
+/* Down key with no letter in progress: end the word now (free mode). */
+static int keyer_space(keyer_t *k) {
+    if (!k->word_gap || !k->space_pending || k->len || k->invalid) return K_NONE;
+    k->space_pending = 0;
+    keyer_append(k, ' ');
+    return K_SPACE;
+}
+
+/* Pause progress in 0..1000 toward the next automatic step; *kind is K_LETTER or K_SPACE. */
+static int keyer_pause(const keyer_t *k, uint32_t now, int *kind) {
+    uint32_t gap, t = now - k->last_ms;
+    if (k->len) { *kind = K_LETTER; gap = LETTER_GAP_MS; }
+    else if (k->word_gap && k->space_pending) { *kind = K_SPACE; gap = WORD_GAP_MS; t = t > LETTER_GAP_MS ? t - LETTER_GAP_MS : 0; gap -= LETTER_GAP_MS; }
+    else { *kind = K_NONE; return 0; }
+    return t >= gap ? 1000 : (int)(t * 1000u / gap);
+}

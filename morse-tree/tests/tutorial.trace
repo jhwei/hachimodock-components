@@ -6,6 +6,7 @@ input knob.rotate_ccw
 frame 33
 input knob.rotate_ccw
 frame 33
+dump
 input joystick.down
 frame 33
 input knob.rotate_cw

@@ -126,7 +126,19 @@ static void test_backspace_after_space(void) {
     CHECK(k.out_len == 0);
 }
 
+
+static void test_space_key(void) {
+    keyer_t k; keyer_reset(&k, 1); char c = 0;
+    CHECK(keyer_space(&k) == K_NONE);
+    key(&k, ".-", 0); keyer_commit(&k, &c);
+    CHECK(keyer_space(&k) == K_SPACE);
+    CHECK(k.out_len == 2 && k.out[1] == ' ');
+    CHECK(keyer_space(&k) == K_NONE);
+    CHECK(keyer_tick(&k, 9000, &c) == K_NONE && k.out_len == 2);
+}
+
 static void keyer_tests(void) {
+    test_space_key();
     test_backspace_after_space();
     test_letter_gap(); test_overflow_resets(); test_empty_commit_and_delete();
     test_word_gap(); test_output_scrolls(); test_rate();

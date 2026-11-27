@@ -25,12 +25,22 @@ observe
 input knob.rotate_ccw
 frame 33
 pixel-changed 90 340 fd88
+appeared 停一下＝结束字母
 observe
 input knob.rotate_cw
 frame 33
 pixel-changed 140 340 fd88
 observe
 input joystick.down
+frame 33
+appeared A_
+appeared 空格
+observe
+input joystick.down
+frame 33
+appeared A _
+observe
+input joystick.up
 frame 33
 appeared A_
 observe
@@ -66,7 +76,7 @@ input button.sw1.short_press
 frame 33
 appeared 连对 0/3
 observe
-input knob.rotate_ccw
+input knob.rotate_cw
 frame 33
 appeared 不对，看正确路径
 frame 80
@@ -81,23 +91,6 @@ frame 80
 frame 80
 frame 80
 frame 80
-input knob.rotate_cw
-frame 33
-input joystick.down
-frame 33
-frame 80
-frame 80
-frame 80
-frame 80
-frame 80
-frame 80
-frame 80
-frame 80
-frame 80
-frame 80
-frame 80
-frame 80
-frame 80
 input knob.rotate_ccw
 frame 33
 input joystick.down
@@ -150,11 +143,28 @@ frame 80
 frame 80
 frame 80
 input knob.rotate_cw
+frame 33
+input joystick.down
+frame 33
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+input knob.rotate_ccw
 frame 33
 observe
 input joystick.down
 frame 33
-slot-changed 1 524288
+slot-changed 1 16
 frame 80
 frame 80
 frame 80
@@ -168,7 +178,7 @@ frame 80
 frame 80
 frame 80
 frame 80
-input knob.rotate_ccw
+input knob.rotate_cw
 frame 33
 observe
 input joystick.down
@@ -199,11 +209,9 @@ input button.sw1.short_press
 frame 33
 appeared 听……
 observe
-input knob.rotate_cw
+input knob.rotate_ccw
 frame 33
 appeared 把听到的发回来
-input knob.rotate_cw
-frame 33
 observe
 input joystick.down
 frame 33
@@ -218,7 +226,7 @@ frame 80
 frame 80
 frame 80
 frame 80
-pixel-changed 490 130 fd88
+pixel-changed 150 122 fd88
 frame 80
 frame 80
 frame 80
@@ -277,7 +285,7 @@ observe
 input button.sw1.short_press
 frame 33
 appeared 剩余 60 秒  得分 0
-input knob.rotate_cw
+input knob.rotate_ccw
 frame 33
 observe
 input joystick.down

@@ -265,7 +265,8 @@ static void draw_footer(const hint_t *h, int n) {
 }
 #define HINT(i, l) {i, sizeof i, l}
 static void footer_keying(const char *up_label, const char *a_label) {
-    hint_t h[6] = {HINT(arr_l, "点"), HINT(arr_r, "划"), HINT(arr_d, "结束"), HINT(arr_u, up_label),
+    const char *down = (scene == SC_FREE && !key.len && key.space_pending) ? "空格" : "结束字母";
+    hint_t h[6] = {HINT(arr_l, "点"), HINT(arr_r, "划"), HINT(arr_d, down), HINT(arr_u, up_label),
                    {0, 0, a_label}, {0, 0, "副键 菜单"}};
     if (!a_label) h[4] = h[5];
     draw_footer(h, a_label ? 6 : 5);
@@ -516,7 +517,7 @@ void hachi_event(int type, int a, int b) {
     if (!keying_scene()) return;
     if (a == HACHI_LEFT) press(0);
     else if (a == HACHI_RIGHT) press(1);
-    else if (a == HACHI_DOWN) commit_now();
+    else if (a == HACHI_DOWN) { if (scene == SC_FREE && !key.len && !key.invalid) keyer_space(&key); else commit_now(); }
     else if (a == HACHI_UP) keyer_backspace(&key);
 }
 
@@ -528,9 +529,19 @@ static int current_path(void) {
     return 0;
 }
 
+static void draw_pause_bar(int x, int y) {
+    int kind, p = keyer_pause(&key, g_now, &kind);
+    if (kind == K_NONE) return;
+    int w = 120;
+    hachi_rect(x, y, w, 4, C_LINE);
+    hachi_rect(x, y, w * p / 1000, 4, kind == K_LETTER ? C_AMBER : C_CYAN);
+    txt(x + w + 12, y - 8, 16, C_MUTED, kind == K_LETTER ? "停一下＝结束字母" : "再停＝空格");
+}
+
 static void draw_keying_panel(int show_preview) {
     draw_lamp();
     int x = draw_code(84, 333, key.code, C_AMBER);
+    draw_pause_bar(84, 362);
     if (show_preview && key.len) {
         char c = morse_letter(morse_node(key.code));
         char s[2] = {c ? c : '?', 0};
@@ -690,7 +701,9 @@ static void draw_tutorial(void) {
         x = draw_code(x + 30, 326, code, rgb) + 30;
     }
     draw_code(96, 372, key.code, C_CREAM);
+    char want[5]; int wl = morse_code_of(target, want);
     if (status_msg && g_now < status_until) txt(320, 366, 22, status_rgb, status_msg);
+    else if (!tut_done && key.len == wl) txt(300, 366, 18, C_AMBER, "好！停一下，或按下键结束这个字母");
     else txt(320, 366, 18, C_MUTED, "沿着框出的字母走：左是点，右是划");
     footer_keying("删除", 0);
 }
