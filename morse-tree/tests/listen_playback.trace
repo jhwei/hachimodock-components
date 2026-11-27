@@ -20,7 +20,7 @@ appeared 随便发，屏幕实时翻译
 observe
 input button.sw1.short_press
 frame 33
-appeared 主键 清空
+appeared SW1 清空
 observe
 input knob.rotate_ccw
 frame 33

@@ -267,7 +267,7 @@ static void draw_footer(const hint_t *h, int n) {
 static void footer_keying(const char *up_label, const char *a_label) {
     const char *down = (scene == SC_FREE && !key.len && key.space_pending) ? "空格" : "结束字母";
     hint_t h[6] = {HINT(arr_l, "点"), HINT(arr_r, "划"), HINT(arr_d, down), HINT(arr_u, up_label),
-                   {0, 0, a_label}, {0, 0, "副键 菜单"}};
+                   {0, 0, a_label}, {0, 0, "SW2 菜单"}};
     if (!a_label) h[4] = h[5];
     draw_footer(h, a_label ? 6 : 5);
 }
@@ -560,7 +560,7 @@ static void draw_free(void) {
     char line[KEYER_OUT_MAX + 2]; p = cat(line, key.out); p = cat(p, "_");
     txt(24, 384, 28, C_CREAM, line);
     draw_status(400, 326);
-    footer_keying("删除", "主键 清空");
+    footer_keying("删除", "SW1 清空");
 }
 
 static void draw_question_tree(int show_box) {
@@ -620,12 +620,12 @@ static void draw_challenge(void) {
         if (ch_over) {
             char s[40]; p = cat(s, "时间到  得分 "); fmt_int(p, ch_score);
             txt_c(320, 318, 30, C_CREAM, s);
-            txt_c(320, 366, 20, ch_new_best ? C_AMBER : C_MUTED, ch_new_best ? "新纪录！" : "按主键再来一局");
+            txt_c(320, 366, 20, ch_new_best ? C_AMBER : C_MUTED, ch_new_best ? "新纪录！" : "按 SW1 再来一局");
         } else {
             txt_c(320, 318, 26, C_CREAM, "60 秒内照着屏幕发");
-            txt_c(320, 362, 20, C_MUTED, "按主键开始");
+            txt_c(320, 362, 20, C_MUTED, "按 SW1 开始");
         }
-        hint_t h[2] = {{0, 0, "主键 开始"}, {0, 0, "副键 菜单"}};
+        hint_t h[2] = {{0, 0, "SW1 开始"}, {0, 0, "SW2 菜单"}};
         draw_footer(h, 2);
         return;
     }
@@ -664,7 +664,7 @@ static void draw_menu(void) {
     p = cat(s, "挑战最高分 "); fmt_int(p, best_score); txt(330, 260, 18, C_MUTED, s);
     p = cat(s, "听码最高连对 "); fmt_int(p, best_streak); txt(330, 292, 18, C_MUTED, s);
     p = cat(s, "最快 "); p = fmt_int(p, best_rate / 10); cat(p, " 字母/分"); txt(330, 324, 18, C_MUTED, s);
-    hint_t h[3] = {HINT(arr_u, "选择"), {0, 0, "主键 进入"}, {0, 0, "全局键退出"}};
+    hint_t h[3] = {HINT(arr_u, "选择"), {0, 0, "SW1 进入"}, {0, 0, "全局键退出"}};
     draw_footer(h, 3);
 }
 
@@ -681,12 +681,12 @@ static void draw_settings(void) {
         hachi_sprite(522, y + 4, 18, 18, arr_r, sizeof arr_r);
     }
     txt(90, 300, 18, C_MUTED, "慢速适合刚开始学，答错演示也按这个速度播放");
-    hint_t h[3] = {HINT(arr_u, "选择"), HINT(arr_r, "修改"), {0, 0, "副键 菜单"}};
+    hint_t h[3] = {HINT(arr_u, "选择"), HINT(arr_r, "修改"), {0, 0, "SW2 菜单"}};
     draw_footer(h, 3);
 }
 
 static void draw_tutorial(void) {
-    draw_header("第一封电报：SOS", "副键 跳过");
+    draw_header("第一封电报：SOS", "SW2 跳过");
     int mark = g_now < flash_until && flash_kind ? flash_node : 0;
     int box = tut_done ? 0 : node_of_letter(target);
     draw_tree(current_path(), mark, mark ? flash_kind : 0, box, LBL_FULL);

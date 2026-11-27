@@ -3,6 +3,6 @@
   {"action": "lab.right", "control": "前方摇杆", "event": "knob.rotate_cw", "label": "发划"},
   {"action": "lab.down", "control": "前方摇杆", "event": "joystick.down", "label": "结束字母/下移"},
   {"action": "lab.up", "control": "前方摇杆", "event": "joystick.up", "label": "删除/重听/上移"},
-  {"action": "lab.a", "control": "SW1", "event": "button.sw1.short_press", "label": "主键：进入/开始"},
-  {"action": "lab.b", "control": "SW2", "event": "button.sw2.short_press", "label": "副键：回菜单"}
+  {"action": "lab.a", "control": "SW1", "event": "button.sw1.short_press", "label": "进入/开始/清空"},
+  {"action": "lab.b", "control": "SW2", "event": "button.sw2.short_press", "label": "回菜单/跳过教学"}
 ]
