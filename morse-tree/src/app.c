@@ -333,7 +333,8 @@ static void answer(int correct, int node) {
         }
         if (prog.level > old_level) { status("解锁新的一层字母！", C_AMBER, 1800); tone(1318, 220); }
         else status("正确", C_GREEN, RESULT_MS);
-        next_at = g_now + RESULT_MS;
+        if (scene == SC_LISTEN) { keyer_reset(&key, 0); demo_start(target, 0, 1); demo_at = g_now + FLASH_MS; }
+        else next_at = g_now + RESULT_MS;
     } else {
         flash(node, 2);
         tone(220, 160);
@@ -507,7 +508,7 @@ void hachi_event(int type, int a, int b) {
         }
         return;
     }
-    if (scene == SC_CHALLENGE && a == HACHI_A) { ch_start(); return; }
+    if (scene == SC_CHALLENGE && a == HACHI_A) { if (!ch_running) ch_start(); return; }
     if (scene == SC_FREE && a == HACHI_A) { keyer_reset(&key, 1); return; }
     if (scene == SC_LISTEN && a == HACHI_UP && !next_at && !(demo_active && demo_then)) {
         keyer_reset(&key, 0); demo_start(target, 1, 0); return;
@@ -521,7 +522,7 @@ void hachi_event(int type, int a, int b) {
 
 /* ---------- drawing per scene ---------- */
 static int current_path(void) {
-    if (demo_active) return demo_node();
+    if (demo_active && !(scene == SC_LISTEN && demo_sound)) return demo_node();
     if (key.len) return morse_node(key.code);
     if (g_now < flash_until && flash_kind == 0) return flash_node;
     return 0;

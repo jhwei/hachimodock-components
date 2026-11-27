@@ -209,6 +209,16 @@ input joystick.down
 frame 33
 slot-changed 3 1
 appeared 连对 1  最高 1
+observe
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+pixel-changed 490 130 fd88
 frame 80
 frame 80
 frame 80
@@ -269,12 +279,22 @@ frame 33
 appeared 剩余 60 秒  得分 0
 input knob.rotate_cw
 frame 33
-input knob.rotate_cw
-frame 33
 observe
 input joystick.down
 frame 33
 appeared 剩余 60 秒  得分 1
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+observe
+input button.sw1.short_press
+frame 33
+unchanged
 observe
 frame 80
 frame 80

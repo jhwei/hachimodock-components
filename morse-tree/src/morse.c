@@ -116,6 +116,7 @@ typedef struct {
     char out[KEYER_OUT_MAX + 1];
     int out_len;
     int word_gap;
+    int space_pending;
     uint32_t times[RATE_RING];
     int n_times;
 } keyer_t;
@@ -152,6 +153,7 @@ static int keyer_commit(keyer_t *k, char *letter) {
     keyer_clear_code(k);
     if (!c) return K_INVALID;
     keyer_append(k, c);
+    k->space_pending = 1;
     if (k->n_times == RATE_RING) {
         for (int i = 1; i < RATE_RING; i++) k->times[i - 1] = k->times[i];
         k->n_times--;
@@ -164,8 +166,8 @@ static int keyer_commit(keyer_t *k, char *letter) {
 static int keyer_tick(keyer_t *k, uint32_t now, char *letter) {
     if (k->invalid) return keyer_commit(k, letter);
     if (k->len) return (now - k->last_ms >= LETTER_GAP_MS) ? keyer_commit(k, letter) : K_NONE;
-    if (k->word_gap && k->out_len && k->out[k->out_len - 1] != ' ' &&
-        now - k->last_ms >= WORD_GAP_MS) {
+    if (k->word_gap && k->space_pending && now - k->last_ms >= WORD_GAP_MS) {
+        k->space_pending = 0;
         keyer_append(k, ' ');
         return K_SPACE;
     }
@@ -174,6 +176,7 @@ static int keyer_tick(keyer_t *k, uint32_t now, char *letter) {
 
 static void keyer_backspace(keyer_t *k) {
     if (k->len || k->invalid) { keyer_clear_code(k); k->invalid = 0; return; }
+    k->space_pending = 0;
     if (k->out_len) k->out[--k->out_len] = 0;
 }
 

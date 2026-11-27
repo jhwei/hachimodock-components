@@ -113,7 +113,21 @@ static void test_rate(void) {
     CHECK(keyer_rate10(&k) == 200);
 }
 
+
+static void test_backspace_after_space(void) {
+    keyer_t k; keyer_reset(&k, 1); char c = 0;
+    key(&k, ".", 0); keyer_tick(&k, 800, &c);
+    key(&k, "-", 900); keyer_tick(&k, 1700, &c);
+    CHECK(keyer_tick(&k, 3000, &c) == K_SPACE);
+    keyer_backspace(&k); keyer_tick(&k, 3100, &c);
+    keyer_backspace(&k); keyer_tick(&k, 3200, &c);
+    CHECK(k.out_len == 1 && k.out[0] == 'E');
+    keyer_backspace(&k); keyer_tick(&k, 9000, &c);
+    CHECK(k.out_len == 0);
+}
+
 static void keyer_tests(void) {
+    test_backspace_after_space();
     test_letter_gap(); test_overflow_resets(); test_empty_commit_and_delete();
     test_word_gap(); test_output_scrolls(); test_rate();
 }
