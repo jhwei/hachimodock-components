@@ -11,8 +11,12 @@ const fixedNow = Date.parse('2026-11-27T14:30:00+08:00');
 const run = await createRuntime(fs.readFileSync(wasmPath), JSON.parse(saveJson || '{}'), { now: () => fixedNow });
 const canvas = { width: 0, height: 0, img: null, getContext: () => ({ createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }), putImageData(i) { canvas.img = i; } }) };
 draw(canvas, run('init', []));
+let lastTexts = [];
 let maxText = 0, maxTexts = 0, maxOps = 0;
-function frame(n = 1) { for (let i = 0; i < n; i++) { const r = run('frame', [33]); tones.push(...r.tones); maxTexts = Math.max(maxTexts, r.texts.length); maxOps = Math.max(maxOps, r.pixels.length); draw(canvas, r); } }
+function frame(n = 1) { for (let i = 0; i < n; i++) { const r = run('frame', [33]); tones.push(...r.tones); lastTexts = r.texts; maxTexts = Math.max(maxTexts, r.texts.length); maxOps = Math.max(maxOps, r.pixels.length); draw(canvas, r); } }
+const INPUTS = { 'knob.rotate_ccw': 1, 'knob.rotate_cw': 2, 'joystick.up': 3, 'joystick.down': 4, 'button.sw1.short_press': 5, 'button.sw2.short_press': 6 };
+function frameMs(ms) { const r = run('frame', [Math.min(ms, 80)]); tones.push(...r.tones); lastTexts = r.texts; draw(canvas, r); }
+function dump(tag) { console.log(tag, lastTexts.map(t => t.value).join(' | ')); }
 const KEYS = { up: 3, down: 4, left: 1, right: 2, a: 5, b: 6 };
 function png(file) {
   const { width: w, height: h, data } = canvas.img; const raw = Buffer.alloc((w * 3 + 1) * h);
@@ -28,6 +32,16 @@ for (const step of script.split(',')) {
   if (cmd === 'f') frame(Number(arg));
   else if (cmd === 'k') { const r = run('event', [4, KEYS[arg], 0]); tones.push(...r.tones); frame(1); }
   else if (cmd === 'w') frame(Math.ceil(Number(arg) / 33));
+  else if (cmd === 'trace') {
+    let n = 0;
+    for (const line of fs.readFileSync(arg, 'utf8').split('\n')) {
+      n++; const [c, ...rest] = line.trim().split(' ');
+      if (c === 'frame') frameMs(Number(rest[0]));
+      else if (c === 'input') { const r = run('event', [4, INPUTS[rest[0]], 0]); tones.push(...r.tones); }
+      else if (c === 'dump') dump('L' + n);
+      else if (c === 'shot') png(`${outDir}/${rest[0]}.png`);
+    }
+  }
   else if (cmd === 'shot') { png(`${outDir}/${arg}.png`); console.log('shot', arg); }
 }
 console.log(JSON.stringify({ maxTexts, maxOps, tones: tones.length, lastTone: tones.at(-1) }));
