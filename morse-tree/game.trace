@@ -1228,6 +1228,73 @@ frame 33
 slot-changed 5 13
 appeared 关
 observe
+input joystick.down
+frame 33
+appeared SW1 重置
+observe
+input button.sw1.short_press
+frame 33
+appeared 再按一次 SW1 确认重置
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+frame 80
+observe
+input button.sw1.short_press
+frame 33
+appeared 再按一次 SW1 确认重置
+input knob.rotate_cw
+frame 33
+observe
+input button.sw1.short_press
+frame 33
+appeared 再按一次 SW1 确认重置
+observe
+input button.sw1.short_press
+frame 33
+slot-changed 0 1
+slot-changed 1 0
+slot-changed 2 0
+slot-changed 3 0
+appeared 已重置，从第 1 关重新开始
+observe
 input button.sw2.short_press
 frame 33
 appeared 电码速度和声音
+appeared 第 1 关  已掌握 0/26

@@ -124,6 +124,16 @@ input('joystick.down');
 obs(); input('button.sw1.short_press'); expect('appeared 电码速度');
 obs(); input('knob.rotate_cw'); expect('slot-changed 5 9'); expect('appeared 中');
 obs(); input('joystick.down'); input('knob.rotate_ccw'); expect('slot-changed 5 13'); expect('appeared 关');
-obs(); input('button.sw2.short_press'); expect('appeared 电码速度和声音');
+// ---- reset progress: two-step confirm; timeout and other keys cancel ----
+obs(); input('joystick.down'); expect('appeared SW1 重置');
+obs(); input('button.sw1.short_press'); expect('appeared 再按一次 SW1 确认重置');
+wait(3200);
+obs(); input('button.sw1.short_press'); expect('appeared 再按一次 SW1 确认重置');
+input('knob.rotate_cw');
+obs(); input('button.sw1.short_press'); expect('appeared 再按一次 SW1 确认重置');
+obs(); input('button.sw1.short_press');
+expect('slot-changed 0 1'); expect('slot-changed 1 0'); expect('slot-changed 2 0'); expect('slot-changed 3 0');
+expect('appeared 已重置，从第 1 关重新开始');
+obs(); input('button.sw2.short_press'); expect('appeared 电码速度和声音'); expect('appeared 第 1 关  已掌握 0/26');
 
 process.stdout.write(lines.join('\n') + '\n');

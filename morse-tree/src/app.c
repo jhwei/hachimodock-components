@@ -119,6 +119,8 @@ static int demo_then; /* 0 nothing, 1 next question */
 static char target; static char last_target;
 static uint32_t next_at; /* 0 = none */
 static int menu_sel, set_sel;
+static uint32_t reset_armed_until; /* 0 = not armed */
+#define RESET_CONFIRM_MS 3000
 static int listen_streak, listen_ready;
 /* challenge */
 static int ch_running, ch_over, ch_score, ch_new_best;
@@ -179,6 +181,18 @@ static void save_progress(void) {
     if (prog.mastered != saved_mastered) { hachi_save(S_MASTERED, (int)prog.mastered); saved_mastered = prog.mastered; }
 }
 static void save_settings(void) { hachi_save(S_SETTINGS, settings); }
+
+/* Clears levels, mastery and best scores; keeps speed, sound and the tutorial flag. */
+static void reset_progress(void) {
+    memset(&prog, 0, sizeof prog);
+    prog.level = 1;
+    best_score = best_streak = best_rate = 0;
+    hachi_save(S_LEVEL, 1); hachi_save(S_MASTERED, 0);
+    hachi_save(S_BEST_SCORE, 0); hachi_save(S_BEST_STREAK, 0); hachi_save(S_BEST_RATE, 0);
+    saved_level = 1; saved_mastered = 0;
+    status("已重置，从第 1 关重新开始", C_GREEN, 2000);
+}
+static int reset_armed(void) { return reset_armed_until && (int32_t)(reset_armed_until - g_now) > 0; }
 
 /* ---------- tree geometry ---------- */
 static int node_x(int n) { int d = node_depth(n); int k = n - (1 << d); return (2 * k + 1) * 320 / (1 << d); }
@@ -393,7 +407,7 @@ static void ch_finish(void) {
 static void enter(int s) {
     scene = s;
     keyer_reset(&key, s == SC_FREE);
-    demo_active = 0; next_at = 0; status_msg = 0; flash_until = 0;
+    demo_active = 0; next_at = 0; status_msg = 0; flash_until = 0; reset_armed_until = 0;
     ch_running = 0; ch_over = 0;
     if (s == SC_PRACTICE) new_question();
     if (s == SC_LISTEN) { listen_streak = 0; new_question(); }
@@ -495,8 +509,15 @@ void hachi_event(int type, int a, int b) {
         return;
     }
     if (scene == SC_SETTINGS) {
-        if (a == HACHI_UP || a == HACHI_DOWN) set_sel ^= 1;
-        else if (a == HACHI_LEFT || a == HACHI_RIGHT) {
+        int armed = reset_armed();
+        reset_armed_until = 0; /* any key other than the confirming SW1 cancels */
+        if (a == HACHI_UP) set_sel = (set_sel + 2) % 3;
+        else if (a == HACHI_DOWN) set_sel = (set_sel + 1) % 3;
+        else if (a == HACHI_A && set_sel == 2) {
+            if (armed) { reset_progress(); if (sound_on()) hachi_tone(880, 160, VOLUME); }
+            else { reset_armed_until = g_now + RESET_CONFIRM_MS; if (!reset_armed_until) reset_armed_until = 1; }
+        }
+        else if ((a == HACHI_LEFT || a == HACHI_RIGHT) && set_sel < 2) {
             if (set_sel == 0) {
                 int sp = settings & SET_SPEED_MASK;
                 sp = a == HACHI_RIGHT ? (sp + 1) % 3 : (sp + 2) % 3;
@@ -678,9 +699,20 @@ static void draw_settings(void) {
         txt_c(470, y, 26, C_AMBER, vals[i]);
         hachi_sprite(522, y + 4, 18, 18, arr_r, sizeof arr_r);
     }
-    txt(90, 300, 18, C_MUTED, "自己敲和听码都用这个速度，慢速适合刚开始学");
-    hint_t h[3] = {HINT(arr_u, "选择"), HINT(arr_r, "修改"), {0, 0, "SW2 菜单"}};
-    draw_footer(h, 3);
+    int armed = reset_armed(), y = 270;
+    if (set_sel == 2) { hachi_rect(60, y - 14, 520, 60, 0x1d2d3b); hachi_rect(60, y - 14, 6, 60, armed ? C_RED : C_AMBER); }
+    txt(90, y, 26, armed ? C_RED : C_CREAM, "重置进度");
+    if (armed) txt(300, y + 4, 22, C_RED, "再按一次 SW1 确认重置");
+    txt(90, 350, 18, C_MUTED, set_sel == 2 ? "清除关卡、掌握记录和最高分，保留速度和声音"
+                                           : "自己敲和听码都用这个速度，慢速适合刚开始学");
+    draw_status(90, 390);
+    if (set_sel == 2) {
+        hint_t h[3] = {HINT(arr_u, "选择"), {0, 0, "SW1 重置"}, {0, 0, "SW2 菜单"}};
+        draw_footer(h, 3);
+    } else {
+        hint_t h[3] = {HINT(arr_u, "选择"), HINT(arr_r, "修改"), {0, 0, "SW2 菜单"}};
+        draw_footer(h, 3);
+    }
 }
 
 static void draw_tutorial(void) {
