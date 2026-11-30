@@ -1,0 +1,17 @@
+# Build outputs
+*.hachiapp
+build/
+
+# Local screenshots and captured API samples
+shots/
+testdata/
+
+# Intermediate sprite PNGs (the generated .h files are committed)
+gen/png/
+
+# Agent scratch space
+.superpowers/
+
+# Python bytecode
+__pycache__/
+*.pyc

@@ -1,32 +1,56 @@
 # 多源热榜（uapis-hot-boards）
 
-桌搭子声明式组件：电脑端客户端从 uapis.cn 获取微博、虎嗅、抖音三个热榜，设备上左右切换来源、上下翻页。
+桌搭子声明式工具：Pet Manager 客户端从 [uapis.cn](https://uapis.cn) 获取微博热搜、虎嗅热文、抖音热榜三个榜单，推给设备显示。每个来源 20–50 条，每页 5 条。设备上左右切换来源、上下循环翻页，顶栏按来源变色，并显示数据更新时间。
+
+<img src="package/pc/cover.png" width="400" alt="微博热搜画面">
+
+## 运行要求
+
+- 需要电脑开着、Pet Manager 在运行。数据由客户端获取，通过 USB 或配对的 Wi-Fi 推给设备。
+- 设备需要支持应用宿主（`p4-app-host-v1`）。
+- 不需要账号或 Key，用的是 uapis.cn 的访客额度。
+
+## 额度和刷新
+
+- uapis.cn 的访客额度是每个 IP 每 30 天 1500 次，热榜每次请求消耗 1 次，命中对方缓存时常常不扣。同一网络下的其他使用会共享这份额度。每天打开 8 小时，一个月大约用 720 次。
+- 组件只在打开时获取数据，打开期间每 60 分钟刷新一次。
+- 获取的数据保存在客户端内存里，切换组件、设备重连都不会丢，客户端重启后会重新获取。
 
 ## 目录
 
-- `gen/make.py`：生成器。`package/` 下的 JSON 都由它生成，改组件请改这里
-- `package/`：生成结果和封面 `pc/cover.png`
-- `gen/render.mjs`：用客户端的 App Surface 预览渲染截图
+| 路径 | 内容 |
+|---|---|
+| `gen/make.py` | 生成器。`package/` 下的 JSON 都由它生成，改组件请改这里 |
+| `package/` | 生成结果和封面 `pc/cover.png`。`pc/application.json` 是电脑端的数据源，`runtime/widget.json` 是设备画面 |
+| `gen/render.mjs` | 用客户端的 App Surface 预览渲染截图 |
 
-## 构建与发布
+来源、颜色和刷新间隔写在 `gen/make.py` 开头的 `SOURCES` 和 `REFRESH_MIN` 里。
+
+## 构建
 
 ```
-python3 -I gen/make.py package
-P=~/.claw-pet/authoring/petui
-$P pack package hot.hachiapp
-$P validate hot.hachiapp
-$P publish hot.hachiapp
+./build.sh              # 由 make.py 生成 package/，再打包和校验
+./build.sh --publish    # 再发布到本地组件库
 ```
+
+改了 `gen/make.py` 后，把重新生成的 `package/` 一起提交。
 
 ## 本地截图
 
-`render.mjs` 需要客户端开发服务器、一份变量快照 JSON，并设置 `HACHIMODOCK_PC` 为 HachimoDock 源码的 `pc/` 目录：
+`render.mjs` 需要设置 `HACHIMODOCK_PC`，需要客户端的开发服务器，还需要一份变量快照 JSON：
 
 ```
-cd <HachimoDock>/pc && npx vite --port 4199 --strictPort --host 127.0.0.1
-node gen/render.mjs http://127.0.0.1:4199 package <变量快照.json> shots/out.png
+(cd "$HACHIMODOCK_PC" && npx vite --port 4199 --strictPort --host 127.0.0.1) &
+mkdir -p shots
+node gen/render.mjs http://127.0.0.1:4199 package testdata/<变量快照.json> shots/out.png
 ```
 
-## 额度
+## 已知限制
 
-uapis.cn 访客额度为每 IP 每 30 天 1500 次，热榜每次请求 1 次。组件打开期间每 60 分钟刷新。
+- 超过约 21 个汉字的标题显示为“标题过长”，虎嗅较常见。这是客户端推给设备的字符串有 63 字节上限。
+- 更新时间显示的是 UTC 时间。
+- 切换来源时不会自动回到第 1 页。
+- 来源暂时不能在电脑上自己选，改来源要改 `gen/make.py`。
+- 客户端获取接口返回时有 64 KiB 的上限，所以返回内容太大的榜单（比如 B 站）用不了。
+- 只能看标题列表，没有详情页，也不能手动刷新。
+- 使用前请确认 uapis.cn 的服务条款。

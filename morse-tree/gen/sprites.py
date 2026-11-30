@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_PNG = os.path.join(HERE, 'png'); OUT_H = os.path.join(HERE, '..', 'src', 'sprites')
-PETUI = os.path.expanduser('~/.claw-pet/authoring/petui')
+PETUI = os.environ.get('PETUI') or os.path.expanduser('~/.claw-pet/authoring/petui')
 os.makedirs(OUT_PNG, exist_ok=True); os.makedirs(OUT_H, exist_ok=True)
 
 BG = (14, 24, 34); EDGE = (46, 69, 87); NODE = (23, 35, 47); RING = (58, 84, 104)

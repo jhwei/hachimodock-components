@@ -1,5 +1,7 @@
 # 莫斯电码树 实现计划
 
+> **历史文档**：这是 1.0.0 之前最初的实现计划，保留作记录。其中的路径、步骤和部分数值已经过时，后来的改动见设计文档第 7 节，以代码为准。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 做一个 WASM 桌搭子组件：摇杆左右发点划，用二叉树提示学莫斯电码，包含自由发报、发报练习、听码、限时挑战和设置。
