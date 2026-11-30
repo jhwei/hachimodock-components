@@ -28,7 +28,7 @@
 - 存档槽：0 关卡(1–5)，1 掌握位图(bit0=A)，2 挑战最高分，3 听码最高连对，4 最快速度(字/分×10)，5 设置(bit0–1 速度 0慢1中2快，bit2 声音关，bit3 SOS 教学已完成)，6–7 不用。
 - 停顿：字母结束 800 ms；自由发报加空格 2000 ms。
 - 组件 ID：`morse-tree`，名称：`莫斯电码树`，kind：`game`，版本 `0.1.0`。
-- 工作目录：`/home/jiahuiwei/program/petui-components/morse-tree/`。这里不是 git 仓库，"提交"一步改为跑一遍全部测试。
+- 工作目录：`morse-tree/`。这里不是 git 仓库，"提交"一步改为跑一遍全部测试。
 
 ## Review Focus
 

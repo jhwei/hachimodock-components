@@ -29,4 +29,4 @@ node gen/harness.mjs /tmp/hn-un/runtime/app.wasm <测试数据目录> shots 'f:2
 node gen/harness.mjs /tmp/hn-un/runtime/app.wasm <测试数据目录> shots 'f:2,shot:nonet' none
 ```
 
-脚本依赖 HachimoDock 客户端源码中的预览运行时，路径写在 `gen/harness.mjs` 开头。
+脚本依赖 HachimoDock 客户端源码中的预览运行时，运行前设置 `HACHIMODOCK_PC` 为 HachimoDock 源码的 `pc/` 目录。

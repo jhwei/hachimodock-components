@@ -1,8 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+const PC = process.env.HACHIMODOCK_PC;
+if (!PC) throw new Error('Set HACHIMODOCK_PC to the pc/ directory of a HachimoDock source checkout');
 const [origin, pkg, varsFile, out] = process.argv.slice(2);
-const {chromium} = await import(pathToFileURL('/home/jiahuiwei/program/HachimoDock/pc/node_modules/playwright/index.mjs'));
+const {chromium} = await import(pathToFileURL(PC + '/node_modules/playwright/index.mjs'));
 const read = async n => JSON.parse(await fs.readFile(path.join(pkg, n), 'utf8'));
 const runtime = await read('runtime/widget.json'), buttons = await read('buttons.json'), manifest = await read('component.json');
 const vars = JSON.parse(await fs.readFile(varsFile, 'utf8'));

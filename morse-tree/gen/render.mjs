@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-const PC = '/home/jiahuiwei/program/HachimoDock/pc';
+const PC = process.env.HACHIMODOCK_PC;
+if (!PC) throw new Error('Set HACHIMODOCK_PC to the pc/ directory of a HachimoDock source checkout');
 const { createRuntime } = await import(PC + '/src/component-center/wasm-preview/runtime.mjs');
 const { createWasmFrameRenderer } = await import(PC + '/src/component-center/wasm-preview/frame.mjs');
 const { loadPreviewFonts } = await import(PC + '/scripts/wasm-preview-font.mjs');

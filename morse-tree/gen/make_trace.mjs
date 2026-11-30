@@ -3,7 +3,8 @@
 // same preview runtime, then the matching inputs are written. Usage:
 //   node gen/make_trace.mjs <app.wasm> > game.trace
 import fs from 'node:fs';
-const PC = '/home/jiahuiwei/program/HachimoDock/pc';
+const PC = process.env.HACHIMODOCK_PC;
+if (!PC) throw new Error('Set HACHIMODOCK_PC to the pc/ directory of a HachimoDock source checkout');
 const { createRuntime } = await import(PC + '/src/component-center/wasm-preview/runtime.mjs');
 const wasm = fs.readFileSync(process.argv[2]);
 

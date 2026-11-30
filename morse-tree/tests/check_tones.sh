@@ -2,6 +2,7 @@
 # Keyed dits/dahs must use the same element length as listen playback (speed setting).
 set -e
 cd "$(dirname "$0")/.."
+mkdir -p shots
 unzip -o -q morse.hachiapp runtime/app.wasm -d /tmp/morse-un
 W=/tmp/morse-un/runtime/app.wasm
 check() { # save-json expected-dit expected-dah label

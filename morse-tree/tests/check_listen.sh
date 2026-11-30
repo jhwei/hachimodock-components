@@ -2,6 +2,7 @@
 # Listen playback must not highlight the answer's path on the tree (spec 5.4.3).
 set -e
 cd "$(dirname "$0")/.."
+mkdir -p shots
 unzip -o -q morse.hachiapp runtime/app.wasm -d /tmp/morse-un
 node gen/render.mjs /tmp/morse-un/runtime/app.wasm '{"5":8}' shots 'trace:tests/listen_playback.trace' >/dev/null
 python3 -I -c "

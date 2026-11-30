@@ -20,7 +20,7 @@ $P publish hot.hachiapp
 
 ## 本地截图
 
-`render.mjs` 需要客户端开发服务器和一份变量快照 JSON：
+`render.mjs` 需要客户端开发服务器、一份变量快照 JSON，并设置 `HACHIMODOCK_PC` 为 HachimoDock 源码的 `pc/` 目录：
 
 ```
 cd <HachimoDock>/pc && npx vite --port 4199 --strictPort --host 127.0.0.1

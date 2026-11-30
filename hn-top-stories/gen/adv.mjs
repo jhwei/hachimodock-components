@@ -1,4 +1,6 @@
-import { loadPreviewFonts } from '/home/jiahuiwei/program/HachimoDock/pc/scripts/wasm-preview-font.mjs';
+const PC = process.env.HACHIMODOCK_PC;
+if (!PC) throw new Error('Set HACHIMODOCK_PC to the pc/ directory of a HachimoDock source checkout');
+const { loadPreviewFonts } = await import(PC + '/scripts/wasm-preview-font.mjs');
 const [f16] = await loadPreviewFonts();
 const lookup = new Map();
 for (const [start, length, first, sparse] of f16.mappings) {
