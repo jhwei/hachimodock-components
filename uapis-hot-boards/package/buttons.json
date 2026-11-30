@@ -1,0 +1,1 @@
+[{"action":"host.src_prev","control":"前方摇杆","event":"knob.rotate_ccw","label":"上一个来源"},{"action":"host.src_next","control":"前方摇杆","event":"knob.rotate_cw","label":"下一个来源"},{"action":"host.page_prev","control":"前方摇杆","event":"joystick.up","label":"上一页"},{"action":"host.page_next","control":"前方摇杆","event":"joystick.down","label":"下一页"}]
