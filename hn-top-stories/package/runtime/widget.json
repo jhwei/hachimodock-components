@@ -1,0 +1,1 @@
+{"schema_version":1,"engine":"p4-bounded-runtime-v4","vars":{},"states":["idle"],"initial_state":"idle","transitions":[],"tick":[],"dashboard":{"title":"Hacker News 热门","headline":"等待设备联网","footer":"需要 WiFi6 设备联网"},"hachiNetwork":{"profile":"component-network-v1","https":[{"origin":"https://hacker-news.firebaseio.com","methods":["GET"]}]}}

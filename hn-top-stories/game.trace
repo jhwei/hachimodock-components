@@ -1,0 +1,16 @@
+frame 33
+text Hacker News
+input joystick.down
+frame 33
+input joystick.up
+frame 33
+input knob.rotate_cw
+frame 33
+input knob.rotate_ccw
+frame 33
+input button.sw1.short_press
+frame 33
+input button.sw2.short_press
+frame 33
+input button.sw1.short_press
+frame 33
