@@ -44,4 +44,4 @@ for (const step of script.split(',')) {
   }
   else if (cmd === 'shot') { png(`${outDir}/${arg}.png`); console.log('shot', arg); }
 }
-console.log(JSON.stringify({ maxTexts, maxOps, tones: tones.length, saves, lastTone: tones.at(-1) }));
+console.log(JSON.stringify({ maxTexts, maxOps, tones: tones.length, toneList: tones, saves, lastTone: tones.at(-1) }));

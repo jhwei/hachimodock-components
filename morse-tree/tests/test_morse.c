@@ -137,7 +137,19 @@ static void test_space_key(void) {
     CHECK(keyer_tick(&k, 9000, &c) == K_NONE && k.out_len == 2);
 }
 
+
+static void test_gap_after_tone(void) {
+    keyer_t k; keyer_reset(&k, 0); char c = 0;
+    keyer_press_len(&k, 1, 0, 480);
+    CHECK(keyer_tick(&k, 600, &c) == K_NONE);
+    CHECK(keyer_tick(&k, 1279, &c) == K_NONE);
+    CHECK(keyer_tick(&k, 1280, &c) == K_LETTER && c == 'T');
+    int kind; keyer_press_len(&k, 0, 2000, 160);
+    CHECK(keyer_pause(&k, 2100, &kind) == 0 && kind == K_LETTER);
+}
+
 static void keyer_tests(void) {
+    test_gap_after_tone();
     test_space_key();
     test_backspace_after_space();
     test_letter_gap(); test_overflow_resets(); test_empty_commit_and_delete();

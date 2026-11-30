@@ -129,12 +129,22 @@ static void keyer_reset(keyer_t *k, int word_gap) {
 
 static void keyer_clear_code(keyer_t *k) { k->len = 0; k->code[0] = 0; }
 
-static void keyer_press(keyer_t *k, int dah, uint32_t now) {
-    k->last_ms = now;
+/* Pauses are timed from the end of the element's tone (now + tone_ms). */
+static void keyer_press_len(keyer_t *k, int dah, uint32_t now, uint32_t tone_ms) {
+    k->last_ms = now + tone_ms;
     if (k->invalid) return;
     if (k->len >= MORSE_DEPTH) { keyer_clear_code(k); k->invalid = 1; return; }
     k->code[k->len++] = dah ? '-' : '.';
     k->code[k->len] = 0;
+}
+
+/* Zero-length press; used by the native unit tests. */
+__attribute__((unused)) static void keyer_press(keyer_t *k, int dah, uint32_t now) { keyer_press_len(k, dah, now, 0); }
+
+/* Silence since the last element ended; 0 while it is still sounding. */
+static uint32_t keyer_quiet(const keyer_t *k, uint32_t now) {
+    int32_t d = (int32_t)(now - k->last_ms);
+    return d > 0 ? (uint32_t)d : 0;
 }
 
 static void keyer_append(keyer_t *k, char c) {
@@ -165,8 +175,9 @@ static int keyer_commit(keyer_t *k, char *letter) {
 
 static int keyer_tick(keyer_t *k, uint32_t now, char *letter) {
     if (k->invalid) return keyer_commit(k, letter);
-    if (k->len) return (now - k->last_ms >= LETTER_GAP_MS) ? keyer_commit(k, letter) : K_NONE;
-    if (k->word_gap && k->space_pending && now - k->last_ms >= WORD_GAP_MS) {
+    uint32_t quiet = keyer_quiet(k, now);
+    if (k->len) return (quiet >= LETTER_GAP_MS) ? keyer_commit(k, letter) : K_NONE;
+    if (k->word_gap && k->space_pending && quiet >= WORD_GAP_MS) {
         k->space_pending = 0;
         keyer_append(k, ' ');
         return K_SPACE;
@@ -198,7 +209,7 @@ static int keyer_space(keyer_t *k) {
 
 /* Pause progress in 0..1000 toward the next automatic step; *kind is K_LETTER or K_SPACE. */
 static int keyer_pause(const keyer_t *k, uint32_t now, int *kind) {
-    uint32_t gap, t = now - k->last_ms;
+    uint32_t gap, t = keyer_quiet(k, now);
     if (k->len) { *kind = K_LETTER; gap = LETTER_GAP_MS; }
     else if (k->word_gap && k->space_pending) { *kind = K_SPACE; gap = WORD_GAP_MS; t = t > LETTER_GAP_MS ? t - LETTER_GAP_MS : 0; gap -= LETTER_GAP_MS; }
     else { *kind = K_NONE; return 0; }

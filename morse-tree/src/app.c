@@ -56,8 +56,6 @@ void *memset(void *d, int c, unsigned long n) {
 #define FOOT_Y 444
 #define TEXT_LIMIT 238000
 
-#define KEY_DIT_MS 70
-#define KEY_DAH_MS 210
 #define TONE_HZ 700
 #define VOLUME 80
 #define FLASH_MS 500
@@ -92,7 +90,7 @@ static const char *const MENU_INFO[][2] = {
     {"照着题目发电码", "答对 3 次算掌握，解锁下一层"},
     {"听声音，把电码发回来", "答完会演示正确路径"},
     {"60 秒内发得越多越好", "全部解锁后出英文单词"},
-    {"听码速度和声音", ""},
+    {"电码速度和声音", "敲击和听码使用同一速度"},
 };
 static const char *const SPEED_NAMES[] = {"慢", "中", "快"};
 static const int SPEED_DIT[] = {160, 110, 80};
@@ -135,6 +133,8 @@ static int text_work, text_lines;
 static int slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
 static uint32_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
 static int sound_on(void) { return !(settings & SET_MUTE); }
+static int dit_ms(void) { return SPEED_DIT[settings & SET_SPEED_MASK]; }
+static int element_ms(int dah) { return dah ? 3 * dit_ms() : dit_ms(); }
 static void tone(int hz, int ms) { if (sound_on()) hachi_tone(hz, ms, VOLUME); }
 
 static int char_w(unsigned cp, int px) { return (cp >= 32 && cp < 127) ? ADV[cp - 32] * px : 16 * px; }
@@ -294,13 +294,11 @@ static void demo_tick(void) {
         if (demo_then) next_at = g_now + 300;
         return;
     }
-    int dah = demo_code[demo_step] == '-';
-    int dit = demo_sound ? SPEED_DIT[settings & SET_SPEED_MASK] : 0;
-    int ms = demo_sound ? (dah ? 3 * dit : dit) : (dah ? KEY_DAH_MS : KEY_DIT_MS);
+    int ms = element_ms(demo_code[demo_step] == '-');
     tone(TONE_HZ, ms);
     lamp_until = g_now + (uint32_t)ms;
     demo_step++;
-    demo_at = g_now + (uint32_t)(demo_sound ? ms + dit : DEMO_STEP_MS);
+    demo_at = g_now + (uint32_t)(demo_sound ? ms + dit_ms() : (ms > DEMO_STEP_MS ? ms + dit_ms() : DEMO_STEP_MS));
 }
 
 /* ---------- questions ---------- */
@@ -445,9 +443,9 @@ static void press(int dah) {
     if (scene == SC_TUTORIAL && tut_done) return;
     if (scene == SC_LISTEN && demo_active) demo_active = 0; /* typing stops the playback */
     if (scene == SC_LISTEN) listen_ready = 1;
-    keyer_press(&key, dah, g_now);
-    tone(TONE_HZ, dah ? KEY_DAH_MS : KEY_DIT_MS);
-    lamp_until = g_now + (dah ? KEY_DAH_MS : KEY_DIT_MS);
+    keyer_press_len(&key, dah, g_now, (uint32_t)element_ms(dah));
+    tone(TONE_HZ, element_ms(dah));
+    lamp_until = g_now + (uint32_t)element_ms(dah);
     if (scene == SC_FREE) {
         if (key.invalid) { char c; on_letter(keyer_commit(&key, &c), 0, 0); }
         return;
@@ -670,7 +668,7 @@ static void draw_menu(void) {
 
 static void draw_settings(void) {
     draw_header("设置", "");
-    const char *names[2] = {"听码速度", "声音"};
+    const char *names[2] = {"电码速度", "声音"};
     const char *vals[2] = {SPEED_NAMES[settings & SET_SPEED_MASK], sound_on() ? "开" : "关"};
     for (int i = 0; i < 2; i++) {
         int y = 110 + i * 80;
@@ -680,7 +678,7 @@ static void draw_settings(void) {
         txt_c(470, y, 26, C_AMBER, vals[i]);
         hachi_sprite(522, y + 4, 18, 18, arr_r, sizeof arr_r);
     }
-    txt(90, 300, 18, C_MUTED, "慢速适合刚开始学，答错演示也按这个速度播放");
+    txt(90, 300, 18, C_MUTED, "自己敲和听码都用这个速度，慢速适合刚开始学");
     hint_t h[3] = {HINT(arr_u, "选择"), HINT(arr_r, "修改"), {0, 0, "SW2 菜单"}};
     draw_footer(h, 3);
 }
