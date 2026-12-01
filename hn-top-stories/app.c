@@ -11,6 +11,7 @@
 #define URL_B 200
 #define TEXT_B 720
 #define TEXT_LIMIT 238000
+#define LINE_B 132
 #define AUTO_REFRESH_MS (10 * 60 * 1000)
 #define MANUAL_GAP_MS 20000
 #define LIST_RETRY_MS 30000
@@ -21,6 +22,13 @@ static const char ORIGIN[] = "https://hacker-news.firebaseio.com";
 /* No libc in the guest: the compiler lowers struct copies to these. */
 void *memcpy(void *d, const void *s, unsigned long n) {
     unsigned char *a = d; const unsigned char *b = s;
+    /* Word copies when aligned: the device caps WASM instructions per frame. */
+    if (!(((unsigned long)a | (unsigned long)b) & 3)) {
+        unsigned *wa = (unsigned *)a; const unsigned *wb = (const unsigned *)b;
+        for (; n >= 16; n -= 16) { wa[0] = wb[0]; wa[1] = wb[1]; wa[2] = wb[2]; wa[3] = wb[3]; wa += 4; wb += 4; }
+        for (; n >= 4; n -= 4) *wa++ = *wb++;
+        a = (unsigned char *)wa; b = (const unsigned char *)wb;
+    }
     while (n--) *a++ = *b++;
     return d;
 }
@@ -36,14 +44,19 @@ static const unsigned char ADV[95] = {5,4,6,11,9,13,12,3,5,5,7,10,4,7,4,7,10,7,9
 enum { IT_EMPTY, IT_WAIT, IT_OK, IT_FAIL };
 typedef struct {
     unsigned id;
-    unsigned char state, fetch, fails;
+    unsigned char state, fetch, fails, lines;   /* lines/row: list-row title layout, set at parse */
     int score, comments;
     unsigned time;
     char title[TITLE_B], by[24], domain[56], url[URL_B], text[TEXT_B], kind[12];
+    char row[2][LINE_B];
     int retry_at;
 } item_t;
 
-static item_t items[N_ITEMS], spare[N_ITEMS];
+/* Stories live in fixed slots; ord[] maps list position to slot, so a refresh
+ * reorders indices instead of copying ~1.3 KB structs. */
+static item_t slots[N_ITEMS];
+static unsigned char ord[N_ITEMS];
+#define ITEM(i) (&slots[ord[i]])
 static int count;            /* stories in the current list */
 static int cursor, detail;
 static int now_ms;           /* accumulated frame time */
@@ -51,10 +64,11 @@ static int now_ms;           /* accumulated frame time */
 /* network */
 enum { NET_IDLE, NET_UNAVAILABLE };
 static int net_mode = NET_IDLE;
-static struct { int req, slot; } pending[MAX_PENDING];
+static struct { int req, slot; unsigned id; } pending[MAX_PENDING];
 static int list_pending, list_error, list_status, list_retry_at, list_loaded_at = -1;
 static int next_auto, last_manual = -MANUAL_GAP_MS;
 static int read_handle, read_bytes, read_off, read_slot, read_status, parse_ready;
+static unsigned read_id;
 static char buf[BUF_BYTES + 1];
 static int calls;
 static int64_t epoch_ms;     /* local wall clock, 0 when unsynchronised */
@@ -112,6 +126,8 @@ static void out_cp(out_t *o, unsigned cp) {
     out_byte(o, '?');
 }
 
+static int layout(int px, int w, int max, const char *s, char (*out)[LINE_B]);
+
 /* ---------- minimal JSON reader ---------- */
 typedef struct { const char *p, *end; } js_t;
 static void ws(js_t *j) { while (j->p < j->end && (*j->p == ' ' || *j->p == '\n' || *j->p == '\r' || *j->p == '\t')) j->p++; }
@@ -121,6 +137,34 @@ static unsigned hex4(js_t *j) {
     for (int i = 0; i < 4; i++) { int h = j->p < j->end ? hexv(*j->p) : -1; if (h < 0) return 0xfffd; v = v * 16 + h; j->p++; }
     return v;
 }
+/* First byte equal to a or b in [p, end), or end. Scans aligned 32-bit words:
+ * the device meters WASM instructions per frame and HN JSON has long runs. */
+static int has_byte(unsigned w) { return ((w - 0x01010101u) & ~w & 0x80808080u) != 0; }
+#define ZERO_BYTES(w) (((w) - 0x01010101u) & ~(w) & 0x80808080u)
+typedef unsigned u32u __attribute__((aligned(1)));   /* unaligned 32-bit access */
+/* First c in [p, end), or end; 8 bytes per step. */
+static const char *find1(const char *p, const char *end, char c) {
+    while (p < end && ((unsigned long)p & 3)) { if (*p == c) return p; p++; }
+    unsigned pat = 0x01010101u * (unsigned char)c;
+    while (end - p >= 8) {
+        unsigned a = *(const unsigned *)p ^ pat, b = *(const unsigned *)(p + 4) ^ pat;
+        if (ZERO_BYTES(a) | ZERO_BYTES(b)) break;
+        p += 8;
+    }
+    while (p < end && *p != c) p++;
+    return p;
+}
+static const char *find2(const char *p, const char *end, char a, char b) {
+    while (p < end && ((unsigned long)p & 3)) { if (*p == a || *p == b) return p; p++; }
+    unsigned pa = 0x01010101u * (unsigned char)a, pb = 0x01010101u * (unsigned char)b;
+    while (end - p >= 4) {
+        unsigned w = *(const unsigned *)p;
+        if (has_byte(w ^ pa) || has_byte(w ^ pb)) break;
+        p += 4;
+    }
+    while (p < end && *p != a && *p != b) p++;
+    return p;
+}
 /* Decode the string at j->p (opening quote). With o == 0 the string is skipped. */
 static int jstring(js_t *j, out_t *o) {
     if (j->p >= j->end || *j->p != '"') return 0;
@@ -129,7 +173,31 @@ static int jstring(js_t *j, out_t *o) {
         unsigned char c = (unsigned char)*j->p++;
         if (c == '"') return 1;
         if (o && o->p >= o->end) o = 0;   /* field full: skip the rest cheaply */
-        if (!o) { if (c == '\\' && j->p < j->end) j->p++; continue; }
+        if (!o) {
+            if (c == '\\') { if (j->p < j->end) j->p++; continue; }
+            j->p = find2(j->p, j->end, '"', '\\');
+            continue;
+        }
+        if (c >= ' ' && c < 0x7f && c != '\\' && o->end - o->p >= 5) {
+            /* Copy 4 plain bytes per step while there is no quote, backslash,
+             * control or non-ASCII byte. Spaces are copied as is here; html_clean
+             * and layout collapse them later. */
+            *o->p++ = (char)c;
+            while (j->end - j->p >= 4 && o->end - o->p >= 4) {
+                unsigned w = *(const u32u *)j->p;
+                if (ZERO_BYTES(w ^ 0x22222222u) | ZERO_BYTES(w ^ 0x5c5c5c5cu) |
+                    (w & 0x80808080u) | ZERO_BYTES(w & 0x60606060u)) break;
+                *(u32u *)o->p = w;
+                o->p += 4; j->p += 4;
+            }
+            o->last_space = o->p[-1] == ' ';
+            continue;
+        }
+        if (c >= ' ' && c < 0x7f && c != '\\') {   /* plain ASCII: the common case */
+            if (c != ' ') { o->last_space = 0; *o->p++ = (char)c; }
+            else if (!o->last_space) { o->last_space = 1; *o->p++ = ' '; }
+            continue;
+        }
         unsigned cp;
         if (c == '\\') {
             if (j->p >= j->end) return 0;
@@ -183,30 +251,30 @@ static int jskip(js_t *j) {
 }
 
 /* Strip HTML tags and decode the entities HN uses in "text". In place. */
+static const char *const ENTITY[][2] = {{"&quot;", "\""}, {"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"},
+                                        {"&#x27;", "'"}, {"&#39;", "'"}, {"&#x2F;", "/"}, {"&nbsp;", " "}};
 static void html_clean(char *s) {
-    char *r = s, *w = s; int space = 1;
-    while (*r) {
-        if (*r == '<') {
+    char *r = s, *w = s; int space = 1;   /* last byte written was a space, or nothing written yet */
+    for (;;) {
+        char c = *r;
+        if (!c) break;
+        if (c == '<') {
             int para = (r[1] == 'p' || r[1] == 'P') && (r[2] == '>' || r[2] == ' ');
             while (*r && *r != '>') r++;
             if (*r) r++;
-            if (para && !space && w > s) { *w++ = ' '; *w++ = ' '; space = 1; }
+            if (para && !space) { *w++ = ' '; *w++ = ' '; space = 1; }
             continue;
         }
-        if (*r == '&') {
-            const char *map[][2] = {{"&quot;", "\""}, {"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"},
-                                    {"&#x27;", "'"}, {"&#39;", "'"}, {"&#x2F;", "/"}, {"&nbsp;", " "}};
-            int hit = 0;
-            for (unsigned k = 0; k < sizeof map / sizeof map[0] && !hit; k++) {
-                const char *e = map[k][0]; int n = 0;
+        if (c == '&') {
+            for (unsigned k = 0; k < sizeof ENTITY / sizeof ENTITY[0]; k++) {
+                const char *e = ENTITY[k][0]; int n = 1;
                 while (e[n] && r[n] == e[n]) n++;
-                if (!e[n]) { *w++ = map[k][1][0]; r += n; hit = 1; space = 0; }
+                if (!e[n]) { c = ENTITY[k][1][0]; r += n - 1; break; }
             }
-            if (hit) continue;
         }
-        space = *r == ' ';
-        if (space && w > s && w[-1] == ' ') { r++; continue; }
-        *w++ = *r++;
+        r++;
+        if (c == ' ') { if (!space) *w++ = ' '; space = 1; }
+        else { *w++ = c; space = 0; }
     }
     while (w > s && w[-1] == ' ') w--;
     *w = 0;
@@ -257,12 +325,22 @@ static int parse_item(const char *s, int len, item_t *it) {
         else if (seq(key, "descendants")) it->comments = (int)jnumber(&j);
         else if (seq(key, "time")) it->time = (unsigned)jnumber(&j);
         else if (seq(key, "deleted") || seq(key, "dead")) { deleted = j.p < j.end && *j.p == 't'; jskip(&j); }
+        else if (seq(key, "kids") && j.p < j.end && *j.p == '[') {
+            /* Comment ids only, often several KB: find the bracket a word at a time. */
+            j.p = find1(j.p, j.end, ']');
+            if (j.p >= j.end) return 0;
+            j.p++;
+        }
         else if (!jskip(&j)) return 0;
     }
-    if (deleted || !it->title[0]) return 0;
+    return !deleted && it->title[0];
+}
+/* Second half of an item parse, run on the next frame to split the per-frame
+ * instruction cost: clean the body and lay out the list-row title. */
+static void finish_item(item_t *it) {
     html_clean(it->text);
+    it->lines = (unsigned char)layout(19, 566, 2, it->title, it->row);
     set_domain(it);
-    return 1;
 }
 
 static int parse_list(const char *s, int len, unsigned *ids) {
@@ -283,17 +361,28 @@ static int parse_list(const char *s, int len, unsigned *ids) {
 }
 
 static void apply_list(const unsigned *ids, int n) {
-    for (int i = 0; i < N_ITEMS; i++) spare[i] = items[i];
+    unsigned char next[N_ITEMS], used[N_ITEMS] = {0};
     int old = count;
+    /* Keep loaded stories that are still listed in their slots. */
     for (int i = 0; i < n; i++) {
-        int found = -1;
-        for (int k = 0; k < old; k++) if (spare[k].id == ids[i] && spare[k].state == IT_OK) { found = k; break; }
-        if (found >= 0) items[i] = spare[found];
-        else { items[i].state = IT_WAIT; items[i].title[0] = 0; }
-        items[i].id = ids[i];
-        items[i].fetch = 1; items[i].fails = 0; items[i].retry_at = 0;
+        next[i] = 0xff;
+        for (int k = 0; k < old; k++) {
+            item_t *it = ITEM(k);
+            if (!used[ord[k]] && it->id == ids[i] && it->state == IT_OK) { next[i] = ord[k]; used[ord[k]] = 1; break; }
+        }
     }
-    for (int i = n; i < N_ITEMS; i++) items[i].state = IT_EMPTY, items[i].fetch = 0, items[i].id = 0;
+    int free_slot = 0;
+    for (int i = 0; i < n; i++) {
+        if (next[i] == 0xff) {
+            while (used[free_slot]) free_slot++;
+            next[i] = (unsigned char)free_slot; used[free_slot] = 1;
+            slots[free_slot].state = IT_WAIT; slots[free_slot].title[0] = 0;
+        }
+        item_t *it = &slots[next[i]];
+        it->id = ids[i]; it->fetch = 1; it->fails = 0; it->retry_at = 0;
+    }
+    for (int k = 0; k < N_ITEMS; k++) if (!used[k]) slots[k].state = IT_EMPTY, slots[k].fetch = 0, slots[k].id = 0;
+    for (int i = 0; i < n; i++) ord[i] = next[i];
     count = n;
     if (cursor >= count) cursor = count ? count - 1 : 0;
 }
@@ -308,12 +397,16 @@ static int submit_path(const char *path) {
     return hachi_service_submit(req, (unsigned)(p - req));
 }
 static int pending_count(void) { int n = 0; for (int i = 0; i < MAX_PENDING; i++) n += pending[i].req != 0; return n; }
-static void track(int req, int slot) {
-    for (int i = 0; i < MAX_PENDING; i++) if (!pending[i].req) { pending[i].req = req; pending[i].slot = slot; return; }
+static void track(int req, int slot, unsigned id) {
+    for (int i = 0; i < MAX_PENDING; i++) if (!pending[i].req) { pending[i].req = req; pending[i].slot = slot; pending[i].id = id; return; }
 }
-static int in_flight(int slot) { for (int i = 0; i < MAX_PENDING; i++) if (pending[i].req && pending[i].slot == slot) return 1; return 0; }
-static int take(int req) {
-    for (int i = 0; i < MAX_PENDING; i++) if (pending[i].req == req) { pending[i].req = 0; return pending[i].slot; }
+static int in_flight(int slot) {
+    if (read_handle && read_slot == slot) return 1;   /* response still being read or parsed */
+    for (int i = 0; i < MAX_PENDING; i++) if (pending[i].req && pending[i].slot == slot) return 1;
+    return 0;
+}
+static int take(int req, unsigned *id) {
+    for (int i = 0; i < MAX_PENDING; i++) if (pending[i].req == req) { pending[i].req = 0; *id = pending[i].id; return pending[i].slot; }
     return -2;
 }
 static void start_list(void) {
@@ -322,7 +415,7 @@ static void start_list(void) {
     if (r == -1 || r == -2) { net_mode = NET_UNAVAILABLE; list_retry_at = now_ms + LIST_RETRY_MS; return; }
     if (r <= 0) { list_retry_at = now_ms + 3000; return; }
     net_mode = NET_IDLE;
-    track(r, -1); list_pending = 1; list_error = 0;
+    track(r, -1, 0); list_pending = 1; list_error = 0;
 }
 static void start_items(void) {
     while (pending_count() < MAX_PENDING && calls < 7) {
@@ -331,15 +424,18 @@ static void start_items(void) {
         int first = (cursor / PER_PAGE) * PER_PAGE;
         for (int pass = 0; pass < 2 && best < 0; pass++)
             for (int i = pass ? 0 : first; i < (pass ? count : (first + PER_PAGE < count ? first + PER_PAGE : count)); i++)
-                if (items[i].fetch && !in_flight(i) && now_ms >= items[i].retry_at) { best = i; break; }
+                if (ITEM(i)->fetch && !in_flight(ord[i]) && now_ms >= ITEM(i)->retry_at) { best = i; break; }
         if (best < 0) return;
-        char path[40]; char *p = put(path, "/v0/item/"); p = put_int(p, (int)items[best].id); put(p, ".json");
+        char path[40]; char *p = put(path, "/v0/item/"); p = put_int(p, (int)ITEM(best)->id); put(p, ".json");
         int r = submit_path(path);
         if (r <= 0) { if (r == -1 || r == -2) net_mode = NET_UNAVAILABLE; return; }
-        track(r, best);
+        track(r, ord[best], ITEM(best)->id);
     }
 }
-static void finish(int slot, int status, const char *data, int len) {
+static item_t scratch;              /* item being parsed, copied into its slot once finished */
+static int post_slot = -1;
+static unsigned post_id;
+static void finish(int slot, unsigned id, int status, const char *data, int len) {
     if (slot == -1) {
         list_pending = 0;
         unsigned ids[N_ITEMS];
@@ -348,12 +444,11 @@ static void finish(int slot, int status, const char *data, int len) {
         else { list_error = 1; list_status = status; list_retry_at = now_ms + LIST_RETRY_MS; }
         return;
     }
-    if (slot < 0 || slot >= count) return;
-    item_t *it = &items[slot];
-    static item_t scratch;
+    if (slot < 0 || slot >= N_ITEMS) return;
+    item_t *it = &slots[slot];
+    if (!id || it->id != id) return;   /* slot was reused by a refresh */
     if (status == 200 && parse_item(data, len, &scratch)) {
-        scratch.id = it->id; scratch.state = IT_OK; scratch.fetch = 0; scratch.fails = 0; scratch.retry_at = 0;
-        *it = scratch;
+        post_slot = slot; post_id = id;   /* finished by pump_network next frame */
     } else if (++it->fails >= 3) {
         it->fetch = 0;
         if (it->state != IT_OK) it->state = IT_FAIL;
@@ -373,9 +468,19 @@ static int has_text(const char *s, const char *t) {
     return 0;
 }
 static void pump_network(void) {
+    if (post_slot >= 0) {
+        item_t *it = &slots[post_slot];
+        if (it->id == post_id) {
+            finish_item(&scratch);
+            scratch.id = it->id; scratch.state = IT_OK; scratch.fetch = 0; scratch.fails = 0; scratch.retry_at = 0;
+            *it = scratch;
+        }
+        post_slot = -1;
+        return;   /* this frame's budget went to the item; network continues next frame */
+    }
     if (parse_ready) {
         parse_ready = 0;
-        finish(read_slot, read_status, buf, read_off);
+        finish(read_slot, read_id, read_status, buf, read_off);
         hachi_service_release((unsigned)read_handle); calls++;
         read_handle = 0;
     } else if (read_handle) {
@@ -400,12 +505,12 @@ static void pump_network(void) {
             } else if (has_text(ev, "\"type\":\"http\"")) {
                 int handle = num_field(ev, "\"handle\":"), req = num_field(ev, "\"request\":");
                 int status = num_field(ev, "\"status\":"), bytes = num_field(ev, "\"bytes\":");
-                int slot = take(req);
+                unsigned id = 0; int slot = take(req, &id);
                 if (slot == -2 || bytes <= 0) {
-                    if (slot != -2) finish(slot, status, "", 0);
+                    if (slot != -2) finish(slot, id, status, "", 0);
                     if (handle > 0) { hachi_service_release((unsigned)handle); calls++; }
                 } else {
-                    read_handle = handle; read_bytes = bytes; read_off = 0; read_slot = slot; read_status = status;
+                    read_handle = handle; read_bytes = bytes; read_off = 0; read_slot = slot; read_id = id; read_status = status;
                 }
             } else {
                 int handle = num_field(ev, "\"handle\":");
@@ -432,7 +537,6 @@ static unsigned next_cp(const char **s) {
     return c;
 }
 static int text_w(const char *s, int px) { int w = 0; while (*s) w += char_w(next_cp(&s), px); return (w + 15) / 16; }
-static int n_lines_hint(const item_t *it) { return text_w(it->title, 19) > 566 ? 2 : 1; }
 static void txt(int x, int y, int px, int rgb, const char *s, int n) {
     if (n <= 0) return;
     if (n > 127) n = 127;
@@ -444,8 +548,8 @@ static void txt(int x, int y, int px, int rgb, const char *s, int n) {
     hachi_text(x, y, px, rgb, s, (unsigned)n);
 }
 static void txtz(int x, int y, int px, int rgb, const char *s) { txt(x, y, px, rgb, s, slen(s)); }
-/* Wrap s into at most max lines of width w; returns lines drawn. Adds "..." when cut. */
-static int wrap(int x, int y, int px, int lh, int rgb, int w, int max, const char *s) {
+/* Break s into at most max lines of width w; returns the line count. Adds "..." when cut. */
+static int layout(int px, int w, int max, const char *s, char (*out)[LINE_B]) {
     int lines = 0;
     const char *p = s;
     while (*p && lines < max) {
@@ -462,7 +566,7 @@ static int wrap(int x, int y, int px, int lh, int rgb, int w, int max, const cha
         }
         const char *end = q;
         if (*q && brk && brk > start) end = brk;
-        char line[132]; int n = (int)(end - start);
+        char *line = out[lines]; int n = (int)(end - start);
         for (int i = 0; i < n; i++) line[i] = start[i];
         while (n && line[n - 1] == ' ') n--;
         line[n] = 0;
@@ -471,18 +575,28 @@ static int wrap(int x, int y, int px, int lh, int rgb, int w, int max, const cha
         while (*p == ' ') p++;
         if (lines == max && *p) {
             int dots = char_w('.', px) * 3;
-            while (n) {
-                line[n] = 0;
-                if (text_w(line, px) * 16 + dots <= limit) break;
-                n--;
-                while (n && (line[n] & 0xc0) == 0x80) n--;
+            line[n] = 0;
+            /* Measure once, then subtract each dropped character (keeps this linear). */
+            int lw = 0; for (const char *c = line; *c;) lw += char_w(next_cp(&c), px);
+            while (n && (lw + 15) / 16 * 16 + dots > limit) {
+                int k = n - 1;
+                while (k && (line[k] & 0xc0) == 0x80) k--;
+                const char *c = line + k;
+                lw -= char_w(next_cp(&c), px);
+                n = k; line[n] = 0;
             }
             while (n && line[n - 1] == ' ') n--;
             line[n] = 0;
             put(line + n, "..."); n += 3;
         }
-        txt(x, y + (lines - 1) * lh, px, rgb, line, n);
     }
+    return lines;
+}
+static int wrap(int x, int y, int px, int lh, int rgb, int w, int max, const char *s) {
+    char out[16][LINE_B];
+    if (max > 16) max = 16;
+    int lines = layout(px, w, max, s, out);
+    for (int i = 0; i < lines; i++) txtz(x, y + i * lh, px, rgb, out[i]);
     return lines;
 }
 
@@ -519,7 +633,7 @@ static void footer(const char *hint) {
     else if (list_pending && count) put(st, "正在刷新...");
     else if (list_error && count) put(st, "刷新失败，稍后重试");
     else {
-        int ok = 0; for (int i = 0; i < count; i++) ok += items[i].state == IT_OK;
+        int ok = 0; for (int i = 0; i < count; i++) ok += ITEM(i)->state == IT_OK;
         if (count && ok < count) { char *p = put(st, "加载中 "); p = put_int(p, ok); p = put(p, "/"); put_int(p, count); }
         else if (list_loaded_at >= 0) {
             int m = (now_ms - list_loaded_at) / 60000;
@@ -560,14 +674,15 @@ static void draw_list(void) {
     for (int r = 0; r < PER_PAGE; r++) {
         int i = first + r, y = 60 + r * 76;
         if (i >= count) break;
-        const item_t *it = &items[i];
+        const item_t *it = ITEM(i);
         if (i == cursor) { hachi_rect(0, y, 640, 76, C_SEL); hachi_rect(0, y, 5, 76, C_ORANGE); }
         if (r) hachi_rect(16, y, 608, 1, C_LINE);
         char rank[8]; put_int(rank, i + 1);
-        int ty = it->state == IT_OK && n_lines_hint(it) == 1 ? 14 : 7;
+        int ty = it->state == IT_OK && it->lines == 1 ? 14 : 7;
         txtz(46 - text_w(rank, 18), ty + y + 1, 18, C_MUTED, rank);
         if (it->state == IT_OK) {
-            int n = wrap(58, y + ty, 19, 24, C_INK, 566, 2, it->title);
+            int n = it->lines;
+            for (int l = 0; l < n; l++) txtz(58, y + ty + l * 24, 19, C_INK, it->row[l]);
             char m[128]; meta_line(m, it, 1);
             txtz(58, y + (n == 1 ? 44 : 55), 13, C_MUTED, m);
         } else txtz(58, y + 9, 18, C_MUTED, it->state == IT_FAIL ? "这条没取到" : "加载中...");
@@ -576,7 +691,7 @@ static void draw_list(void) {
 }
 
 static void draw_detail(void) {
-    const item_t *it = &items[cursor];
+    const item_t *it = ITEM(cursor);
     char right[24]; char *p = put(right, "第 "); p = put_int(p, cursor + 1); p = put(p, " / "); p = put_int(p, count); put(p, " 条");
     header(right);
     if (it->state != IT_OK) {
