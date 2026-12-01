@@ -21,6 +21,7 @@
 | 路径 | 内容 |
 |---|---|
 | `gen/make.py` | 生成器。`package/` 下的 JSON 都由它生成，改组件请改这里 |
+| `gen/share.json` | 社区发布用的简介、分类、详细说明和更新说明，`make.py` 原样写进 `package/share.json` |
 | `package/` | 生成结果和封面 `pc/cover.png`。`pc/application.json` 是电脑端的数据源，`runtime/widget.json` 是设备画面 |
 | `gen/render.mjs` | 用客户端的 App Surface 预览渲染截图 |
 

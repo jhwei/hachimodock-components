@@ -84,5 +84,5 @@ comp = {"id": "uapis-hot-boards", "name": "多源热榜", "version": "1.0.0", "k
     "description": f"在桌搭子上查看{names} 三个热榜，每个来源 20–50 条、每页 5 条，切换来源和循环翻页，顶栏按来源变色并显示数据更新时间。数据由电脑通过 uapis.cn 公开接口获取，不需要账号或 Key，需要电脑上的 Pet Manager 保持运行并连接设备。组件打开时每 {REFRESH_MIN} 分钟刷新一次全部来源，关闭后不再请求；切换组件或设备重新上电不会额外请求，电脑客户端重启后会重新获取一次。uapis 的访客额度按 IP 计算，每月 1500 次，同一网络下的其他使用会共享这份额度，每天打开 8 小时一个月大约用 720 次。已知限制：超过约 21 个汉字的标题显示为“标题过长”，虎嗅较多见；更新时间为 UTC 时间；切换来源时不会自动回到第 1 页；来源暂时不能在电脑上自行选择。"}
 w = lambda n, o: (out / n).write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
 w("runtime/widget.json", runtime); w("pc/application.json", app); w("buttons.json", buttons); w("component.json", comp)
-w("negative-screen.json", {"dashboard": dash}); w("share.json", {"title": "多源热榜", "description": f"{names}热榜合集，切换来源、翻页查看，数据来自 uapis.cn。"})
+w("negative-screen.json", {"dashboard": dash}); w("share.json", json.loads((pathlib.Path(__file__).parent / "share.json").read_text(encoding="utf-8")))
 print("widget.json", len((out / "runtime/widget.json").read_bytes()), "B, nodes", len(el), "| application.json", len((out / "pc/application.json").read_bytes()), "B")
