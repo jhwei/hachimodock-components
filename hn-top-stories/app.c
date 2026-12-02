@@ -16,6 +16,9 @@
 #define MANUAL_GAP_MS 20000
 #define LIST_RETRY_MS 30000
 #define ITEM_RETRY_MS 10000
+#define N_KIDS 5          /* top comments shown per story */
+#define CSLOT 100         /* request slot base for comments */
+#define C_LINES 14        /* comment body lines that fit under a 2-line title */
 
 static const char ORIGIN[] = "https://hacker-news.firebaseio.com";
 
@@ -50,7 +53,22 @@ typedef struct {
     char title[TITLE_B], by[24], domain[56], url[URL_B], text[TEXT_B], kind[12];
     char row[2][LINE_B];
     int retry_at;
+    unsigned kids[N_KIDS];   /* first comment ids, in HN's ranked order */
+    unsigned char nkids, cut;   /* cut: text was longer than TEXT_B */
 } item_t;
+
+/* Top comments of the story open in the detail view. */
+typedef struct {
+    unsigned id, time;
+    unsigned char state, fails;
+    int retry_at;
+    char by[24], text[TEXT_B];
+    unsigned char nlines;          /* laid out once, when the comment arrives */
+    char line[C_LINES][LINE_B];
+} comment_t;
+static comment_t comments[N_KIDS];
+static unsigned comment_story;   /* story whose comments[] these are */
+static int cpage;                /* detail page: 0 = story, 1..nkids = comment */
 
 /* Stories live in fixed slots; ord[] maps list position to slot, so a refresh
  * reorders indices instead of copying ~1.3 KB structs. */
@@ -291,14 +309,15 @@ static void set_domain(item_t *it) {
     it->domain[n] = 0;
 }
 
-static int parse_item(const char *s, int len, item_t *it) {
+/* story: require a title (a story) rather than a text body (a comment). */
+static int parse_item(const char *s, int len, item_t *it, int story) {
     js_t j = {s, s + len};
     ws(&j);
     if (j.p >= j.end || *j.p != '{') return 0;   /* "null" for a missing item */
     j.p++;
     it->title[0] = it->by[0] = it->url[0] = it->text[0] = it->domain[0] = 0;
     put(it->kind, "story");
-    it->score = it->comments = 0; it->time = 0;
+    it->score = it->comments = 0; it->time = 0; it->nkids = 0; it->cut = 0;
     int deleted = 0;
     for (;;) {
         ws(&j);
@@ -321,24 +340,45 @@ static int parse_item(const char *s, int len, item_t *it) {
             out_t o = {dst, dst + cap - 1, 0};
             if (!jstring(&j, &o)) return 0;
             *o.p = 0;
+            if (dst == it->text && o.p >= o.end) it->cut = 1;   /* body did not fit */
         } else if (seq(key, "score")) it->score = (int)jnumber(&j);
         else if (seq(key, "descendants")) it->comments = (int)jnumber(&j);
         else if (seq(key, "time")) it->time = (unsigned)jnumber(&j);
         else if (seq(key, "deleted") || seq(key, "dead")) { deleted = j.p < j.end && *j.p == 't'; jskip(&j); }
         else if (seq(key, "kids") && j.p < j.end && *j.p == '[') {
-            /* Comment ids only, often several KB: find the bracket a word at a time. */
+            /* Keep the first few comment ids; the rest is often several KB, so
+             * find the closing bracket a word at a time. */
+            j.p++;
+            while (it->nkids < N_KIDS) {
+                ws(&j);
+                if (j.p < j.end && *j.p == ',') { j.p++; continue; }
+                if (j.p >= j.end || *j.p < '0' || *j.p > '9') break;
+                it->kids[it->nkids++] = (unsigned)jnumber(&j);
+            }
             j.p = find1(j.p, j.end, ']');
             if (j.p >= j.end) return 0;
             j.p++;
         }
         else if (!jskip(&j)) return 0;
     }
-    return !deleted && it->title[0];
+    return !deleted && (story ? it->title[0] : it->text[0]);
 }
 /* Second half of an item parse, run on the next frame to split the per-frame
  * instruction cost: clean the body and lay out the list-row title. */
-static void finish_item(item_t *it) {
+/* Clean the HTML body; when it was cut short, end it with "..." on a character boundary. */
+static void clean_body(item_t *it) {
     html_clean(it->text);
+    if (!it->cut) return;
+    char *e = it->text + slen(it->text);
+    if (e > it->text + TEXT_B - 5) {
+        e = it->text + TEXT_B - 5;
+        while (e > it->text && (*e & 0xc0) == 0x80) e--;
+    }
+    while (e > it->text && e[-1] == ' ') e--;
+    put(e, " ...");
+}
+static void finish_item(item_t *it) {
+    clean_body(it);
     it->lines = (unsigned char)layout(19, 566, 2, it->title, it->row);
     set_domain(it);
 }
@@ -417,6 +457,13 @@ static void start_list(void) {
     net_mode = NET_IDLE;
     track(r, -1, 0); list_pending = 1; list_error = 0;
 }
+static int submit_item(unsigned id, int slot) {
+    char path[40]; char *p = put(path, "/v0/item/"); p = put_int(p, (int)id); put(p, ".json");
+    int r = submit_path(path);
+    if (r <= 0) { if (r == -1 || r == -2) net_mode = NET_UNAVAILABLE; return 0; }
+    track(r, slot, id);
+    return 1;
+}
 static void start_items(void) {
     while (pending_count() < MAX_PENDING && calls < 7) {
         int best = -1;
@@ -426,14 +473,33 @@ static void start_items(void) {
             for (int i = pass ? 0 : first; i < (pass ? count : (first + PER_PAGE < count ? first + PER_PAGE : count)); i++)
                 if (ITEM(i)->fetch && !in_flight(ord[i]) && now_ms >= ITEM(i)->retry_at) { best = i; break; }
         if (best < 0) return;
-        char path[40]; char *p = put(path, "/v0/item/"); p = put_int(p, (int)ITEM(best)->id); put(p, ".json");
-        int r = submit_path(path);
-        if (r <= 0) { if (r == -1 || r == -2) net_mode = NET_UNAVAILABLE; return; }
-        track(r, ord[best], ITEM(best)->id);
+        if (!submit_item(ITEM(best)->id, ord[best])) return;
+    }
+}
+/* Point comments[] at the open story's first comments; keeps them when the
+ * detail view closes so reopening the same story does not refetch. */
+static void sync_comments(void) {
+    const item_t *it = detail && count ? ITEM(cursor) : 0;
+    if (!it || it->state != IT_OK || it->id == comment_story) return;
+    comment_story = it->id;
+    for (int k = 0; k < N_KIDS; k++) {
+        comment_t *c = &comments[k];
+        c->id = k < it->nkids ? it->kids[k] : 0;
+        c->state = c->id ? IT_WAIT : IT_EMPTY;
+        c->fails = 0; c->retry_at = 0;
+    }
+}
+/* Comments are fetched only while the detail view is open, before stories. */
+static void start_comments(void) {
+    if (!detail) return;
+    for (int k = 0; k < N_KIDS && pending_count() < MAX_PENDING && calls < 7; k++) {
+        comment_t *c = &comments[k];
+        if (c->state != IT_WAIT || in_flight(CSLOT + k) || now_ms < c->retry_at) continue;
+        if (!submit_item(c->id, CSLOT + k)) return;
     }
 }
 static item_t scratch;              /* item being parsed, copied into its slot once finished */
-static int post_slot = -1;
+static int post_slot = -1, post_stage;
 static unsigned post_id;
 static void finish(int slot, unsigned id, int status, const char *data, int len) {
     if (slot == -1) {
@@ -444,10 +510,18 @@ static void finish(int slot, unsigned id, int status, const char *data, int len)
         else { list_error = 1; list_status = status; list_retry_at = now_ms + LIST_RETRY_MS; }
         return;
     }
+    if (slot >= CSLOT && slot < CSLOT + N_KIDS) {
+        comment_t *c = &comments[slot - CSLOT];
+        if (!id || c->id != id) return;   /* detail moved to another story */
+        if (status == 200 && parse_item(data, len, &scratch, 0)) { post_slot = slot; post_id = id; }
+        else if (status == 200 || ++c->fails >= 3) c->state = IT_FAIL;   /* 200: deleted or empty */
+        else c->retry_at = now_ms + ITEM_RETRY_MS;
+        return;
+    }
     if (slot < 0 || slot >= N_ITEMS) return;
     item_t *it = &slots[slot];
     if (!id || it->id != id) return;   /* slot was reused by a refresh */
-    if (status == 200 && parse_item(data, len, &scratch)) {
+    if (status == 200 && parse_item(data, len, &scratch, 1)) {
         post_slot = slot; post_id = id;   /* finished by pump_network next frame */
     } else if (++it->fails >= 3) {
         it->fetch = 0;
@@ -468,6 +542,18 @@ static int has_text(const char *s, const char *t) {
     return 0;
 }
 static void pump_network(void) {
+    if (post_slot >= CSLOT) {
+        comment_t *c = &comments[post_slot - CSLOT];
+        /* Two frames: HTML cleanup, then line layout. */
+        if (c->id == post_id && !post_stage) { clean_body(&scratch); post_stage = 1; return; }
+        if (c->id == post_id) {
+            memcpy(c->by, scratch.by, sizeof c->by);
+            c->nlines = (unsigned char)layout(16, 592, C_LINES, scratch.text, c->line);
+            c->time = scratch.time; c->state = IT_OK;
+        }
+        post_slot = -1; post_stage = 0;
+        return;
+    }
     if (post_slot >= 0) {
         item_t *it = &slots[post_slot];
         if (it->id == post_id) {
@@ -519,6 +605,8 @@ static void pump_network(void) {
         } else if (n == -1) net_mode = NET_UNAVAILABLE;
     }
     if (!list_pending && (count == 0 || list_error ? now_ms >= list_retry_at : now_ms >= next_auto)) start_list();
+    sync_comments();
+    start_comments();
     start_items();
 }
 
@@ -557,6 +645,15 @@ static int layout(int px, int w, int max, const char *s, char (*out)[LINE_B]) {
         const char *start = p, *brk = 0, *q = p;
         int width = 0, limit = w * 16;
         while (*q) {
+            unsigned char a = (unsigned char)*q;
+            if (a >= 32 && a < 127) {   /* printable ASCII: skip the decoder */
+                int cw = ADV[a - 32] * px;
+                if (width + cw > limit || q - start > 120) break;
+                width += cw;
+                if (a == ' ') brk = q;
+                q++;
+                continue;
+            }
             const char *before = q;
             unsigned cp = next_cp(&q);
             int cw = char_w(cp, px);
@@ -567,7 +664,7 @@ static int layout(int px, int w, int max, const char *s, char (*out)[LINE_B]) {
         const char *end = q;
         if (*q && brk && brk > start) end = brk;
         char *line = out[lines]; int n = (int)(end - start);
-        for (int i = 0; i < n; i++) line[i] = start[i];
+        memcpy(line, start, (unsigned long)n);
         while (n && line[n - 1] == ' ') n--;
         line[n] = 0;
         p = end;
@@ -690,6 +787,43 @@ static void draw_list(void) {
     footer("上下 选择   左右 翻页   SW1 详情   SW2 刷新");
 }
 
+/* One comment per page under a compact story title (the cached list rows). */
+static void draw_comment(const item_t *it) {
+    int y = 68;
+    for (int l = 0; l < it->lines; l++) txtz(24, y + l * 24, 19, C_INK, it->row[l]);
+    y += it->lines * 24 + 8;
+    hachi_rect(24, y, 592, 1, C_LINE); y += 12;
+    const comment_t *c = &comments[cpage - 1];
+    char m[96]; char *p = put(m, "评论 "); p = put_int(p, cpage); p = put(p, " / "); p = put_int(p, it->nkids);
+    if (c->state == IT_OK) {
+        p = put(p, "   "); p = put(p, c->by[0] ? c->by : "?");
+        char a[24]; ago(a, c->time);
+        if (a[0]) { p = put(p, "   "); put(p, a); }
+    }
+    txtz(24, y, 16, C_ORANGE, m); y += 30;
+    if (c->state == IT_OK) {
+        int room = (430 - y) / 22;
+        for (int l = 0; l < c->nlines && l < room; l++) txtz(24, y + l * 22, 16, C_INK, c->line[l]);
+    } else txtz(24, y, 17, C_MUTED, c->state == IT_FAIL ? "这条评论没取到或已删除" : "加载中...");
+}
+
+/* Top comment under the story, so the comment pages are discoverable. */
+static void draw_preview(const item_t *it, int y) {
+    const comment_t *c = &comments[0];
+    char m[96]; char *p = put(m, "热门评论 1 / "); p = put_int(p, it->nkids); p = put(p, "   左右翻看更多");
+    if (c->state == IT_OK && c->by[0]) { p = put(p, "   "); put(p, c->by); }
+    txtz(24, y, 15, C_ORANGE, m); y += 26;
+    if (c->state != IT_OK) {
+        txtz(24, y, 16, C_MUTED, c->state == IT_FAIL ? "这条评论没取到或已删除" : "加载中...");
+        return;
+    }
+    int room = (430 - y) / 22;
+    int cut = c->nlines > room;   /* last row becomes a pointer to the full comment */
+    int shown = cut ? room - 1 : c->nlines;
+    for (int l = 0; l < shown; l++) txtz(24, y + l * 22, 16, C_INK, c->line[l]);
+    if (cut && room > 0) txtz(24, y + shown * 22, 15, C_MUTED, "... 按右看全文");
+}
+
 static void draw_detail(void) {
     const item_t *it = ITEM(cursor);
     char right[24]; char *p = put(right, "第 "); p = put_int(p, cursor + 1); p = put(p, " / "); p = put_int(p, count); put(p, " 条");
@@ -699,7 +833,10 @@ static void draw_detail(void) {
         footer("SW1 返回   上下 换条");
         return;
     }
-    footer("SW1 返回   上下 换条   SW2 刷新");   /* first, so the body cannot starve it */
+    /* Footer first, so the body cannot starve it of the text budget. */
+    footer(it->nkids ? "SW1 返回   上下 换条   左右 评论" : "SW1 返回   上下 换条   SW2 刷新");
+    if (cpage > it->nkids) cpage = it->nkids;
+    if (cpage) { draw_comment(it); return; }
     int y = 72;
     int lines = wrap(24, y, 26, 34, C_INK, 592, 4, it->title);
     y += lines * 34 + 10;
@@ -709,12 +846,14 @@ static void draw_detail(void) {
     meta_line(p, it, 0);
     txtz(24, y, 17, C_MUTED, m); y += 30;
     hachi_rect(24, y, 592, 1, C_LINE); y += 12;
-    int room = (430 - y) / 22;
+    int reserve = it->nkids ? 4 : 0;   /* comment preview: heading plus at least 3 lines */
+    int room = (430 - y) / 22 - reserve;
     if (it->text[0] && room > 0) {
-        wrap(24, y, 16, 22, C_INK, 592, room, it->text);
-    } else if (it->url[0] && room > 0) {
-        y += wrap(24, y, 14, 20, C_MUTED, 592, room < 4 ? room : 4, it->url) * 20 + 8;
+        y += wrap(24, y, 16, 22, C_INK, 592, room, it->text) * 22 + 8;
+    } else if (it->url[0]) {
+        y += wrap(24, y, 14, 20, C_MUTED, 592, 1, it->url) * 20 + 10;
     }
+    if (it->nkids) draw_preview(it, y);
 }
 
 /* ---------- entry points ---------- */
@@ -729,19 +868,19 @@ void hachi_event(int type, int a, int b) {
     if (type != HACHI_KEY_DOWN) return;
     int total = count ? count : 1;
     switch (a) {
-    case HACHI_UP: cursor = (cursor + total - 1) % total; break;
-    case HACHI_DOWN: cursor = (cursor + 1) % total; break;
+    case HACHI_UP: cursor = (cursor + total - 1) % total; cpage = 0; break;
+    case HACHI_DOWN: cursor = (cursor + 1) % total; cpage = 0; break;
     case HACHI_LEFT:
         if (!detail) { int pages = (total + PER_PAGE - 1) / PER_PAGE, pg = cursor / PER_PAGE, row = cursor % PER_PAGE;
             pg = (pg + pages - 1) % pages; cursor = pg * PER_PAGE + row; if (cursor >= total) cursor = total - 1; }
-        else cursor = (cursor + total - 1) % total;
+        else if (count) { int n = ITEM(cursor)->nkids + 1; cpage = (cpage + n - 1) % n; }   /* story, then comments */
         break;
     case HACHI_RIGHT:
         if (!detail) { int pages = (total + PER_PAGE - 1) / PER_PAGE, pg = cursor / PER_PAGE, row = cursor % PER_PAGE;
             pg = (pg + 1) % pages; cursor = pg * PER_PAGE + row; if (cursor >= total) cursor = total - 1; }
-        else cursor = (cursor + 1) % total;
+        else if (count) { int n = ITEM(cursor)->nkids + 1; cpage = (cpage + 1) % n; }
         break;
-    case HACHI_A: if (count) detail = !detail; break;
+    case HACHI_A: if (count) { detail = !detail; cpage = 0; } break;
     case HACHI_B:
         if (now_ms - last_manual >= MANUAL_GAP_MS && !list_pending) {
             last_manual = now_ms; list_retry_at = now_ms; next_auto = now_ms; list_error = 0;
