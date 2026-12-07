@@ -1,8 +1,10 @@
 import json, pathlib, sys
 out = pathlib.Path(sys.argv[1]); (out / "runtime").mkdir(parents=True, exist_ok=True); (out / "pc").mkdir(exist_ok=True)
 REFRESH_MIN = 60
-SOURCES = [("weibo", "微博热搜", "#e6162d"), ("huxiu", "虎嗅热文", "#f26b1d"), ("douyin", "抖音热榜", "#161823")]
+SOURCES = [("weibo", "微博热搜", "#e6162d"), ("zhihu", "知乎热榜", "#056de8"), ("huxiu", "虎嗅热文", "#f26b1d"), ("douyin", "抖音热榜", "#161823")]
 PER = 5
+MAX_ITEMS = 20  # every source shows the same number of items
+CN = "零一二三四五六七八"
 def c(h):
     r, g, b = int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)
     return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
@@ -43,25 +45,34 @@ op = lambda o, *a: {"op": o, "args": list(a)}
 N = len(SOURCES)
 def wrap(v, n): return op("mod", op("add", op("mod", v, n), n), n)
 s = wrap(R("/sources/src/value"), N)
-def pick(values):  # choose by source index
+# Every operation result must stay within 1024 values and 8192 bytes, so the full
+# source lists are chosen with a lazy if chain; only small values go through an array.
+def pick(values):
     e = values[-1]
     for k in range(N - 2, -1, -1): e = op("if", op("eq", s, k), values[k], e)
     return e
+def pick_small(values): return op("get", op("array", *values), s)
 lists = [op("coalesce", R(f"/sources/{key}/list"), {"literal": []}) for key, *_ in SOURCES]
-cur = {"object": {"list": {"op": "map", "args": [pick(lists)], "value": R("/row/title")}, "si": s,
-                  "stamp": pick([op("coalesce", R(f"/sources/{key}/update_time"), "") for key, *_ in SOURCES])}}
-_count = op("len", R("/sources/cur/list"))
-_pages = op("max", 1, op("div", op("add", _count, PER - 1), PER))
-pos = {"object": {"count": _count, "first": op("mul", wrap(R("/sources/page/value"), _pages), PER)}}
-lst, count, first = R("/sources/cur/list"), R("/sources/pos/count"), R("/sources/pos/first")
+# The composition allows 8 sources: N lists, two counters and two computed steps, so
+# cur also carries pages, which would otherwise need their own step.
+# Cut each title inside map: the mapped list must itself fit the 8192-byte result budget
+# before slice, and 50 titles of up to 63 bytes always do. str() keeps a non-string title
+# from failing the whole step; device string variables hold at most 63 bytes.
+short_title = op("truncate", op("str", op("coalesce", R("/row/title"), "")), 63, "…")
+cur = {"object": {"list": op("slice", {"op": "map", "args": [pick(lists)], "value": short_title}, 0, MAX_ITEMS), "si": s,
+                  "stamp": pick_small([op("coalesce", R(f"/sources/{key}/update_time"), "") for key, *_ in SOURCES]),
+                  "pages": op("clamp", op("div", op("add", op("len", pick(lists)), PER - 1), PER), 1, MAX_ITEMS // PER)}}
+lst = R("/sources/cur/list")
+count = op("len", lst)
+first = op("mul", wrap(R("/sources/page/value"), R("/sources/cur/pages")), PER)
 def title(i): return op("coalesce", op("get", lst, op("add", first, i)), "")
 view = {"object": {
     **{f"t{i}": title(i) for i in range(PER)},
     "si": R("/sources/cur/si"),
-    "stamp": op("if", op("eq", count, 0), "", op("concat", "更新于 ", R("/sources/cur/stamp"))),
+    "stamp": op("if", op("eq", count, 0), "", op("concat", "更新于 ", op("str", R("/sources/cur/stamp")))),
     "foot": op("if", op("eq", count, 0), "正在获取或暂不可用，请稍候",
                op("concat", "第 ", op("str", op("add", first, 1)), "-", op("str", op("min", count, op("add", first, PER))), " 条，共 ", op("str", count), " 条"))}}
-binds = {f"t{i}": {"source": "view", "pointer": f"/t{i}", "fallback": "（标题过长，无法显示）"} for i in range(PER)}
+binds = {f"t{i}": {"source": "view", "pointer": f"/t{i}", "fallback": "（标题无法显示）"} for i in range(PER)}
 binds.update({"si": {"source": "view", "pointer": "/si", "fallback": 0},
               "stamp": {"source": "view", "pointer": "/stamp", "fallback": ""},
               "foot": {"source": "view", "pointer": "/foot", "fallback": "状态不可用"}})
@@ -70,7 +81,6 @@ big = 1_000_000_000
 sources.update({"src": {"kind": "counter", "initial": 0, "min": -big, "max": big, "step": 1},
                 "page": {"kind": "counter", "initial": 0, "min": -big, "max": big, "step": 1},
                 "cur": {"kind": "computed", "expression": cur},
-                "pos": {"kind": "computed", "expression": pos},
                 "view": {"kind": "computed", "expression": view}})
 app = {"schemaVersion": 1, "engine": "pc-app-composition-v2", "service": "composition", "actions": actions,
        "content": [{"sources": sources, "bindings": binds}]}
@@ -80,8 +90,8 @@ buttons = [
     {"action": "host.page_prev", "control": "前方摇杆", "event": "joystick.up", "label": "上一页"},
     {"action": "host.page_next", "control": "前方摇杆", "event": "joystick.down", "label": "下一页"}]
 names = "、".join(n.replace("热搜", "").replace("热榜", "").replace("热文", "") for _, n, _ in SOURCES)
-comp = {"id": "uapis-hot-boards", "name": "多源热榜", "version": "1.0.0", "kind": "tool",
-    "description": f"在桌搭子上查看{names} 三个热榜，每个来源 20–50 条、每页 5 条，切换来源和循环翻页，顶栏按来源变色并显示数据更新时间。数据由电脑通过 uapis.cn 公开接口获取，不需要账号或 Key，需要电脑上的 Pet Manager 保持运行并连接设备。组件打开时每 {REFRESH_MIN} 分钟刷新一次全部来源，关闭后不再请求；切换组件或设备重新上电不会额外请求，电脑客户端重启后会重新获取一次。uapis 的访客额度按 IP 计算，每月 1500 次，同一网络下的其他使用会共享这份额度，每天打开 8 小时一个月大约用 720 次。已知限制：超过约 21 个汉字的标题显示为“标题过长”，虎嗅较多见；更新时间为 UTC 时间；切换来源时不会自动回到第 1 页；来源暂时不能在电脑上自行选择。"}
+comp = {"id": "uapis-hot-boards", "name": "多源热榜", "version": "1.1.0", "kind": "tool",
+    "description": f"在桌搭子上查看{names} {CN[N]}个热榜，每个来源最多 {MAX_ITEMS} 条、每页 {PER} 条，切换来源和循环翻页，顶栏按来源变色并显示数据更新时间。数据由电脑通过 uapis.cn 公开接口获取，不需要账号或 Key，需要电脑上的 Pet Manager 保持运行并连接设备。组件打开时每 {REFRESH_MIN} 分钟刷新一次全部来源，关闭后不再请求；切换组件或设备重新上电不会额外请求，电脑客户端重启后会重新获取一次。uapis 的访客额度按 IP 计算，每月 1500 次，同一网络下的其他使用会共享这份额度，每天打开 8 小时一个月大约用 {N * 8 * 30 * 60 // REFRESH_MIN} 次。需要 0.1.287 或更新版本的电脑客户端。已知限制：超过约 20 个汉字的标题会截断并以“…”结尾；更新时间为 UTC 时间；切换来源时不会自动回到第 1 页；来源暂时不能在电脑上自行选择。"}
 w = lambda n, o: (out / n).write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
 w("runtime/widget.json", runtime); w("pc/application.json", app); w("buttons.json", buttons); w("component.json", comp)
 w("negative-screen.json", {"dashboard": dash}); w("share.json", json.loads((pathlib.Path(__file__).parent / "share.json").read_text(encoding="utf-8")))
