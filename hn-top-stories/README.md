@@ -1,6 +1,6 @@
 # Hacker News 热门（hn-top-stories）
 
-桌搭子 WASM 工具：设备通过自己的 Wi-Fi 直接读取 Hacker News 官方公开接口，浏览首页前 30 条热门文章，每页 5 条，可进入详情查看完整标题、来源网站、作者、分数、评论数和发布时间，并逐条查看前 5 条热门评论。不需要电脑运行，也不需要账号或 Key。
+桌搭子 WASM 工具：设备连 Wi-Fi 直接读取 Hacker News 官方公开接口（没有 Wi-Fi 时可经 USB 由电脑客户端转发），浏览首页前 30 条热门文章，每页 5 条，可进入详情查看完整标题、来源网站、作者、分数、评论数和发布时间，并逐条查看前 5 条热门评论。有 Wi-Fi 时不需要电脑运行，也不需要账号或 Key。
 
 <img src="package/pc/cover.png" width="400" alt="列表画面">
 
@@ -17,7 +17,7 @@
 
 ## 设备要求
 
-需要支持组件联网的 WiFi6 设备，并已连上网络、完成校时。具体能力：`hachi-wasm-v1`、`640x480-v1`、`component-network-v1`、`hachi-host-v1`。
+需要支持组件联网的设备，连上 Wi-Fi 或通过 USB 连接 0.1.287 及以上的电脑客户端，并已完成校时。USB 路径下 TLS 仍在设备上终止，电脑只转发加密数据。设备连着 Wi-Fi 时只走 Wi-Fi，使用 USB 联网时请确认设备没有连接 Wi-Fi。具体能力：`hachi-wasm-v1`、`640x480-v1`、`component-network-v1`、`hachi-host-v1`。
 
 联网只允许对 `https://hacker-news.firebaseio.com` 发 GET 请求，声明在 `package/runtime/widget.json` 的 `hachiNetwork` 里。
 

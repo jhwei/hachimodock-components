@@ -1,5 +1,4 @@
 /* Hacker News Top Stories: device-direct HTTPS via component-network-v1. */
-#define HACHI_NATIVE_CANVAS 1
 #include "hachi.h"
 
 #define N_ITEMS 30
@@ -625,9 +624,13 @@ static unsigned next_cp(const char **s) {
     return c;
 }
 static int text_w(const char *s, int px) { int w = 0; while (*s) w += char_w(next_cp(&s), px); return (w + 15) / 16; }
+/* Firmware R326 stops the component when text starts off screen or a UTF-8
+ * sequence is cut, so clamp the origin and trim to a character boundary. */
 static void txt(int x, int y, int px, int rgb, const char *s, int n) {
+    if (n <= 0 || y < 0 || y >= 480 || x >= 640) return;
+    if (x < 0) x = 0;
+    if (n > 127) { n = 127; while (n > 0 && (s[n] & 0xc0) == 0x80) n--; }
     if (n <= 0) return;
-    if (n > 127) n = 127;
     int chars = 0;
     for (int i = 0; i < n; i++) chars += (s[i] & 0xc0) != 0x80;
     int cost = chars * px * px;
@@ -759,7 +762,11 @@ static void draw_list(void) {
     put_int(p, count ? (count + PER_PAGE - 1) / PER_PAGE : 1);
     header(right);
     if (!count) {
-        if (net_mode == NET_UNAVAILABLE) center_message("设备联网不可用", "需要支持组件联网的 WiFi6 设备，并已连上网络");
+        if (net_mode == NET_UNAVAILABLE) center_message("设备联网不可用", "请连接 Wi-Fi，或用 USB 连接电脑客户端");
+        /* -1: neither Wi-Fi nor a USB relay. Other transport errors: a Wi-Fi association always
+         * takes the Wi-Fi route, so USB only helps once the device leaves Wi-Fi. */
+        else if (list_error && list_status == -1) center_message("没有可用的网络", "请连接 Wi-Fi，或用 USB 连接电脑客户端");
+        else if (list_error && list_status < 0) center_message("连不上 Hacker News", "使用 USB 联网时，请确认设备没有连接 Wi-Fi");
         else if (list_error) {
             char b[64]; char *q = put(b, "请求失败（"); q = put_int(q, list_status); put(q, "），30 秒后重试");
             center_message("暂时取不到 Hacker News", b);
