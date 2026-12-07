@@ -1,5 +1,4 @@
 /* 莫斯电码树: learn Morse with a binary tree. Joystick left = dit, right = dah. */
-#define HACHI_NATIVE_CANVAS 1
 #include "hachi.h"
 
 void *memcpy(void *d, const void *s, unsigned long n) {
@@ -149,10 +148,14 @@ static unsigned next_cp(const char **s) {
     return c;
 }
 static int text_w(const char *s, int px) { int w = 0; while (*s) w += char_w(next_cp(&s), px); return (w + 15) / 16; }
+/* Firmware R326 stops the component when text starts off screen or a UTF-8
+ * sequence is cut, so clamp the origin and trim to a character boundary. */
 static void txt(int x, int y, int px, int rgb, const char *s) {
     int n = slen(s);
+    if (n <= 0 || y < 0 || y >= 480 || x >= 640) return;
+    if (x < 0) x = 0;
+    if (n > 127) { n = 127; while (n > 0 && (s[n] & 0xc0) == 0x80) n--; }
     if (n <= 0) return;
-    if (n > 127) n = 127;
     int chars = 0;
     for (int i = 0; i < n; i++) chars += (s[i] & 0xc0) != 0x80;
     int cost = chars * px * px;
